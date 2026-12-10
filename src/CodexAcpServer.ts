@@ -133,6 +133,7 @@ import {
     type LegacySetSessionModelRequest,
     type LegacySetSessionModelResponse,
     SESSION_STEERING_METHOD,
+    TURN_CONTEXT_META,
     type SessionSteeringResponse,
     type SessionSteerRequest,
 } from "./AcpExtensions";
@@ -984,6 +985,7 @@ export class CodexAcpServer {
                 ...this.sessionIndex.agentCapabilities(),
             ];
         return {
+            ...(this.clientCapabilities?._meta?.[TURN_CONTEXT_META] === true ? {[TURN_CONTEXT_META]: true} : {}),
             steering: {
                 supported: true,
                 waitForCompletion: true,
@@ -3261,6 +3263,7 @@ export class CodexAcpServer {
                 turnId,
                 prompt: params.prompt,
                 clientUserMessageId,
+                turnContext: params._meta?.[TURN_CONTEXT_META],
             }));
             return true;
         } catch (err) {
@@ -3422,9 +3425,10 @@ export class CodexAcpServer {
             sessionId: sessionId,
             prompt: prompt as acp.ContentBlock[],
             waitForCompletion: params["waitForCompletion"] === true,
-            ...(idleBehavior === "promptRequired" ? {
-                _meta: {steering: {idleBehavior}},
-            } : {}),
+            _meta: {
+                [TURN_CONTEXT_META]: meta?.[TURN_CONTEXT_META],
+                ...(idleBehavior === "promptRequired" ? {steering: {idleBehavior}} : {}),
+            },
         };
     }
 

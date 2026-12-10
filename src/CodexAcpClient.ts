@@ -14,6 +14,7 @@ import type {
     ApprovalHandler,
     CodexAppServerClient,
     ElicitationHandler,
+    ExperimentalTurnContext,
 } from "./CodexAppServerClient";
 import type {McpServerStartupWaitOptions, McpStartupResult} from "./mcp/McpStartupTracker";
 import open from "open";
@@ -64,7 +65,7 @@ import type {
     UserInput,
 } from "./app-server/v2";
 import packageJson from "../package.json";
-import type {AuthenticationStatusResponse} from "./AcpExtensions";
+import {TURN_CONTEXT_META, type AuthenticationStatusResponse} from "./AcpExtensions";
 import {createCodexCollaborationMode} from "./CollaborationModeConfig";
 import type {ModeKind} from "./app-server/ModeKind";
 import {
@@ -99,6 +100,7 @@ import {
 } from "./GatewayModelDiscovery";
 import {findSupportedEffort} from "./ModelConfigOption";
 import {type ProviderStartupConfig, configOverride, expandConfigTables, NO_PROVIDER_STARTUP_CONFIG} from "./CodexConfigOverride";
+import {isRecord} from "./permissions/json";
 export type {SessionMetadata, SessionMetadataWithThread} from "./SessionMetadata";
 /** A null turn marks unavailable outcome metadata, not a failed turn. */
 export type RecordedSubagentEntry = {item: ThreadItem; completed: boolean; turnId?: string} | {turn: Turn | null};
@@ -1536,6 +1538,7 @@ export class CodexAcpClient {
         return await this.codexClient.runTurn({
             threadId: request.sessionId,
             input: input,
+            ...turnContextParams(request._meta?.[TURN_CONTEXT_META]),
             approvalPolicy: agentMode.approvalPolicy,
             approvalsReviewer: agentMode.approvalsReviewer,
             ...(permissionProfileId
@@ -1687,11 +1690,12 @@ export class CodexAcpClient {
         });
     }
 
-    async steerTurn(params: { threadId: string, turnId: string, prompt: acp.ContentBlock[], clientUserMessageId: string }): Promise<TurnSteerResponse> {
+    async steerTurn(params: { threadId: string, turnId: string, prompt: acp.ContentBlock[], clientUserMessageId: string, turnContext?: unknown }): Promise<TurnSteerResponse> {
         return await this.codexClient.turnSteer({
             threadId: params.threadId,
             expectedTurnId: params.turnId,
             input: buildPromptItems(params.prompt),
+            ...turnContextParams(params.turnContext),
             clientUserMessageId: params.clientUserMessageId,
         });
     }
@@ -1731,6 +1735,27 @@ export type SessionConfig = {
     approvalPolicy?: AskForApproval,
     approvalsReviewer?: ApprovalsReviewer,
     permissionProfiles?: PermissionProfileSummary[],
+}
+
+function turnContextParams(context: unknown): ExperimentalTurnContext {
+    if (context == null) {
+        return {};
+    }
+    if (!isRecord(context)) {
+        throw RequestError.invalidParams(undefined, `${TURN_CONTEXT_META} must be an object`);
+    }
+    const additionalContext: NonNullable<ExperimentalTurnContext["additionalContext"]> = {};
+    for (const kind of ["application", "untrusted"] as const) {
+        const value = context[kind];
+        if (value === undefined) {
+            continue;
+        }
+        if (typeof value !== "string") {
+            throw RequestError.invalidParams(undefined, `${TURN_CONTEXT_META}.${kind} must be a string`);
+        }
+        additionalContext[`jaz.${kind}`] = {kind, value};
+    }
+    return {additionalContext};
 }
 
 function buildPromptItems(prompt: acp.ContentBlock[]): UserInput[] {

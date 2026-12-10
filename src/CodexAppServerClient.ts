@@ -114,6 +114,7 @@ import type {
     ThreadBackgroundTerminalsListParams,
     ThreadBackgroundTerminalsListResponse,
 } from "./async-tasks/BackgroundTerminalApi";
+import type {AdditionalContextEntry} from "./app-server/v2/AdditionalContextEntry";
 
 export interface ApprovalHandler {
     handleCommandExecution(params: CommandExecutionRequestApprovalParams): Promise<CommandExecutionRequestApprovalResponse>;
@@ -677,7 +678,7 @@ export class CodexAppServerClient {
         return await this.sendRequest({ method: "turn/interrupt", params: params });
     }
 
-    async turnSteer(params: TurnSteerParams): Promise<TurnSteerResponse> {
+    async turnSteer(params: TurnSteerParams & ExperimentalTurnContext): Promise<TurnSteerResponse> {
         return await this.sendRequest({ method: "turn/steer", params: params });
     }
 
@@ -1438,7 +1439,11 @@ export type ExperimentalThreadStartResponse = ThreadStartResponse & Experimental
 export type ExperimentalThreadResumeResponse = ThreadResumeResponse & ExperimentalThreadPermissions;
 export type ExperimentalThreadForkResponse = ThreadForkResponse & ExperimentalThreadPermissions;
 
-export type ExperimentalTurnStartParams = TurnStartParams & {
+export type ExperimentalTurnContext = {
+    additionalContext?: Record<string, AdditionalContextEntry>;
+};
+
+export type ExperimentalTurnStartParams = TurnStartParams & ExperimentalTurnContext & {
     permissions?: string | null;
     runtimeWorkspaceRoots?: string[] | null;
 };

@@ -42,6 +42,7 @@ export {
 
 export const LEGACY_SET_SESSION_MODEL_METHOD = "session/set_model";
 export const SESSION_STEERING_METHOD = "_session/steering";
+export const TURN_CONTEXT_META = "jaz.dev/turnContext";
 
 export type LegacySessionModel = {
     modelId: string;
@@ -125,6 +126,7 @@ export type SessionSteerRequest = {
     prompt: ContentBlock[];
     waitForCompletion?: boolean;
     _meta?: {
+        [TURN_CONTEXT_META]?: unknown;
         steering?: {
             /** Leave idle input unconsumed so the host can own a normal prompt lifecycle. */
             idleBehavior?: "promptRequired";

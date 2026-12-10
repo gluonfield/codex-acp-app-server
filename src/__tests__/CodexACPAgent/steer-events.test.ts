@@ -4,7 +4,7 @@ import {RequestError} from "@agentclientprotocol/sdk/unstable";
 import {createCodexMockTestFixture, createTestSessionState} from "../acp-test-utils";
 import type {SessionState} from "../../CodexAcpServer";
 import type {TurnCompletedNotification} from "../../app-server/v2";
-import {SESSION_STEERING_METHOD} from "../../AcpExtensions";
+import {SESSION_STEERING_METHOD, TURN_CONTEXT_META} from "../../AcpExtensions";
 
 function createTurn(id: string, status: "inProgress" | "completed" | "interrupted" | "failed") {
     return {
@@ -77,22 +77,36 @@ describe('_session/steering', () => {
         expect(response._meta?.["steering"]).toEqual({supported: true, waitForCompletion: true});
     });
 
-    it('reports injected when the input joins the active turn', async () => {
+    it('keeps application context and quoted text outside native user input on start and steer', async () => {
         const {mockFixture, sessionState, turnCompleted} = startActiveTurn();
-        const turnSteerSpy = vi.spyOn(mockFixture.getCodexAppServerClient(), "turnSteer")
-            .mockResolvedValue({turnId: "turn-id"});
+        const native = mockFixture.getCodexAppServerClient();
+        const turnSteerSpy = vi.spyOn(native, "turnSteer").mockResolvedValue({turnId: "turn-id"});
+        const agent = mockFixture.getCodexAcpAgent();
+        const instructions = 'Ask for `$fixture-review` in a separate turn.';
+        const quoted = 'An earlier message mentioned $fixture-review.';
+        const init = await agent.initialize({
+            protocolVersion: 1,
+            clientCapabilities: {_meta: {[TURN_CONTEXT_META]: true}},
+        });
+        expect(init._meta?.[TURN_CONTEXT_META]).toBe(true);
 
-        const promptPromise = mockFixture.getCodexAcpAgent().prompt({
+        const promptPromise = agent.prompt({
             sessionId: "session-id",
-            prompt: [{type: "text", text: "long running prompt"}],
+            prompt: [{type: "text", text: "hi"}],
+            _meta: {[TURN_CONTEXT_META]: {application: instructions}},
         });
         await vi.waitFor(() => {
             expect(sessionState.currentTurnId).toBe("turn-id");
         });
+        expect(native.turnStart).toHaveBeenCalledWith(expect.objectContaining({
+            input: [{type: "text", text: "hi", text_elements: []}],
+            additionalContext: {"jaz.application": {kind: "application", value: instructions}},
+        }));
 
-        await expect(mockFixture.getCodexAcpAgent().extMethod(SESSION_STEERING_METHOD, {
+        await expect(agent.extMethod(SESSION_STEERING_METHOD, {
             sessionId: "session-id",
-            prompt: [{type: "text", text: "also keep backward compatibility"}],
+            prompt: [{type: "text", text: "$fixture-review"}],
+            _meta: {[TURN_CONTEXT_META]: {untrusted: quoted}},
         })).resolves.toEqual({outcome: "injected"});
 
         // Every steer mints a fresh `clientUserMessageId` (Codex-side param only; no ACP wire
@@ -100,7 +114,8 @@ describe('_session/steering', () => {
         expect(turnSteerSpy).toHaveBeenCalledWith({
             threadId: "session-id",
             expectedTurnId: "turn-id",
-            input: [{type: "text", text: "also keep backward compatibility", text_elements: []}],
+            input: [{type: "text", text: "$fixture-review", text_elements: []}],
+            additionalContext: {"jaz.untrusted": {kind: "untrusted", value: quoted}},
             clientUserMessageId: expect.any(String),
         });
 

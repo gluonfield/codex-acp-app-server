@@ -133,10 +133,10 @@ import {
     type LegacySetSessionModelRequest,
     type LegacySetSessionModelResponse,
     SESSION_STEERING_METHOD,
-    TURN_CONTEXT_META,
     type SessionSteeringResponse,
     type SessionSteerRequest,
 } from "./AcpExtensions";
+import {TURN_CONTEXT_META} from "./TurnContextExtension";
 import {AcpToolCallRenderer} from "./tool-calls/AcpToolCallRenderer";
 import {ClientCapabilities} from "./tool-calls/ClientCapabilities";
 import {CommandReporter} from "./tool-calls/reporters/CommandReporter";

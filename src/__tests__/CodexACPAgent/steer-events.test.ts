@@ -4,7 +4,8 @@ import {RequestError} from "@agentclientprotocol/sdk/unstable";
 import {createCodexMockTestFixture, createTestSessionState} from "../acp-test-utils";
 import type {SessionState} from "../../CodexAcpServer";
 import type {TurnCompletedNotification} from "../../app-server/v2";
-import {SESSION_STEERING_METHOD, TURN_CONTEXT_META} from "../../AcpExtensions";
+import {SESSION_STEERING_METHOD} from "../../AcpExtensions";
+import {TURN_CONTEXT_META} from "../../TurnContextExtension";
 
 function createTurn(id: string, status: "inProgress" | "completed" | "interrupted" | "failed") {
     return {

@@ -16,6 +16,7 @@ import {
     ASYNC_TASK_STOP_METHOD,
     type AsyncTaskStopExtRequest,
 } from "./async-tasks/AsyncTaskExtension";
+import {TURN_CONTEXT_META} from "./TurnContextExtension";
 
 export {
     AUTH_STATUS_META_KEY,
@@ -42,7 +43,6 @@ export {
 
 export const LEGACY_SET_SESSION_MODEL_METHOD = "session/set_model";
 export const SESSION_STEERING_METHOD = "_session/steering";
-export const TURN_CONTEXT_META = "jaz.dev/turnContext";
 
 export type LegacySessionModel = {
     modelId: string;

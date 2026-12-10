@@ -14,7 +14,6 @@ import type {
     ApprovalHandler,
     CodexAppServerClient,
     ElicitationHandler,
-    ExperimentalTurnContext,
 } from "./CodexAppServerClient";
 import type {McpServerStartupWaitOptions, McpStartupResult} from "./mcp/McpStartupTracker";
 import open from "open";
@@ -65,7 +64,7 @@ import type {
     UserInput,
 } from "./app-server/v2";
 import packageJson from "../package.json";
-import {TURN_CONTEXT_META, type AuthenticationStatusResponse} from "./AcpExtensions";
+import type {AuthenticationStatusResponse} from "./AcpExtensions";
 import {createCodexCollaborationMode} from "./CollaborationModeConfig";
 import type {ModeKind} from "./app-server/ModeKind";
 import {
@@ -100,7 +99,7 @@ import {
 } from "./GatewayModelDiscovery";
 import {findSupportedEffort} from "./ModelConfigOption";
 import {type ProviderStartupConfig, configOverride, expandConfigTables, NO_PROVIDER_STARTUP_CONFIG} from "./CodexConfigOverride";
-import {isRecord} from "./permissions/json";
+import {TURN_CONTEXT_META, turnContextParams} from "./TurnContextExtension";
 export type {SessionMetadata, SessionMetadataWithThread} from "./SessionMetadata";
 /** A null turn marks unavailable outcome metadata, not a failed turn. */
 export type RecordedSubagentEntry = {item: ThreadItem; completed: boolean; turnId?: string} | {turn: Turn | null};
@@ -1735,27 +1734,6 @@ export type SessionConfig = {
     approvalPolicy?: AskForApproval,
     approvalsReviewer?: ApprovalsReviewer,
     permissionProfiles?: PermissionProfileSummary[],
-}
-
-function turnContextParams(context: unknown): ExperimentalTurnContext {
-    if (context == null) {
-        return {};
-    }
-    if (!isRecord(context)) {
-        throw RequestError.invalidParams(undefined, `${TURN_CONTEXT_META} must be an object`);
-    }
-    const additionalContext: NonNullable<ExperimentalTurnContext["additionalContext"]> = {};
-    for (const kind of ["application", "untrusted"] as const) {
-        const value = context[kind];
-        if (value === undefined) {
-            continue;
-        }
-        if (typeof value !== "string") {
-            throw RequestError.invalidParams(undefined, `${TURN_CONTEXT_META}.${kind} must be a string`);
-        }
-        additionalContext[`jaz.${kind}`] = {kind, value};
-    }
-    return {additionalContext};
 }
 
 function buildPromptItems(prompt: acp.ContentBlock[]): UserInput[] {

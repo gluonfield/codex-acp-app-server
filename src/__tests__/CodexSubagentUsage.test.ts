@@ -8,7 +8,7 @@ it.each(['materialize', 'complete', 'cancel'])('preserves child usage through bu
     const notify = vi.fn().mockResolvedValue(undefined);
     const router = new CodexSubagentEventRouter('parent', true, new ACPSessionConnection({notify, request: vi.fn()}, 'parent'), () => {}, () => null);
     const turn: Turn = {
-        id: 'child-turn', items: [], itemsView: 'full', rootTurnId: null, status: 'inProgress', error: null,
+        id: 'child-turn', items: [], itemsView: 'full', rootTurnId: null, clientTurnId: null, status: 'inProgress', error: null,
         startedAt: null, completedAt: null, durationMs: null,
     };
     await router.handle({

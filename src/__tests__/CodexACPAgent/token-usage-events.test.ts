@@ -32,7 +32,7 @@ function turnStarted(threadId: string, turnId = 'turn-id'): ServerNotification {
         method: 'turn/started',
         params: {
             threadId,
-            turn: { id: turnId, items: [], itemsView: 'full', rootTurnId: null, status: 'inProgress', error: null, startedAt: null, completedAt: null, durationMs: null },
+            turn: { id: turnId, items: [], itemsView: 'full', rootTurnId: null, clientTurnId: null, status: 'inProgress', error: null, startedAt: null, completedAt: null, durationMs: null },
         },
     };
 }
@@ -622,6 +622,7 @@ describe('Token Usage Events', () => {
                 turn: {
                     id: 'child-turn-id',
                     items: [],
+                    clientTurnId: null,
                     rootTurnId: null,
                     itemsView: 'notLoaded',
                     status: 'completed',
@@ -710,7 +711,7 @@ it('accounts for native child calls separately from the parent context and promp
     const first = nativeUsage[0]!;
     await handler.handleNotification({
         method: 'turn/started',
-        params: {threadId: 'child', turn: {id: 'turn-id', status: 'inProgress', items: [], error: null, itemsView: 'full', rootTurnId: null, startedAt: null, completedAt: null, durationMs: null}},
+        params: {threadId: 'child', turn: {id: 'turn-id', status: 'inProgress', items: [], error: null, itemsView: 'full', rootTurnId: null, clientTurnId: null, startedAt: null, completedAt: null, durationMs: null}},
     });
     const event = createTokenUsageNotification('child', first);
     await handler.handleNotification(event);

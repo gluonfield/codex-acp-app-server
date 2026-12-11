@@ -20,56 +20,26 @@
       "additionalDirectories": {},
       "systemPrompt": {},
       "fork": {},
+      "options": {},
       "title": {}
     },
     "auth": {
+      "status": {},
       "_meta": {
         "authStatus": {}
       }
     },
-    "providers": {}
+    "providers": {},
+    "quota": {}
   },
-  "authMethods": [
-    {
-      "methodId": "api-key",
-      "name": "API Key",
-      "description": "Use an API key to authenticate",
-      "_meta": {
-        "api-key": {
-          "provider": "openai"
-        }
-      },
-      "type": "agent"
-    },
-    {
-      "methodId": "chat-gpt",
-      "name": "ChatGPT",
-      "description": "Use ChatGPT to authenticate",
-      "type": "agent"
-    },
-    {
-      "methodId": "chat-gpt-device-code",
-      "name": "ChatGPT (device code)",
-      "description": "Sign in to ChatGPT by opening a verification page and entering a one-time code",
-      "type": "agent"
-    },
-    {
-      "methodId": "gateway",
-      "name": "Custom model gateway",
-      "description": "Use a custom gateway to authenticate and access models",
-      "_meta": {
-        "gateway": {
-          "protocol": "openai",
-          "restartRequired": "false"
-        }
-      },
-      "type": "agent"
-    }
-  ],
+  "authMethods": [],
   "_meta": {
     "steering": {
       "supported": true,
       "waitForCompletion": true
+    },
+    "sessionRead": {
+      "supported": true
     },
     "jetbrains": {
       "air": {
@@ -88,9 +58,9 @@
           "sessionFailure",
           "agentFileChangeReport",
           "customInstructions",
-          "nativeSubagentSessions",
-          "asyncTasks",
-          "recommendedValue"
+          "recommendedValue",
+          "modelList",
+          "knownModels"
         ]
       }
     }

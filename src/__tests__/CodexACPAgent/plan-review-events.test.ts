@@ -15,6 +15,7 @@ type TurnCompletion = {
     turn: {
         id: string;
         items: never[];
+        clientTurnId: null;
         rootTurnId: null;
         itemsView: "notLoaded";
         status: "completed" | "failed";
@@ -34,6 +35,7 @@ type TurnStartResponse = {
     turn: {
         id: string;
         items: never[];
+        clientTurnId: null;
         rootTurnId: null;
         itemsView: "notLoaded";
         status: "inProgress";
@@ -89,6 +91,7 @@ describe("CodexACPAgent - plan review", () => {
                 turn: {
                     id: "plan-turn",
                     items: [],
+                    clientTurnId: null,
                     rootTurnId: null,
                     itemsView: "notLoaded",
                     status: "inProgress",
@@ -102,6 +105,7 @@ describe("CodexACPAgent - plan review", () => {
                 turn: {
                     id: "implementation-turn",
                     items: [],
+                    clientTurnId: null,
                     rootTurnId: null,
                     itemsView: "notLoaded",
                     status: "inProgress",
@@ -149,6 +153,7 @@ describe("CodexACPAgent - plan review", () => {
             turn: {
                 id: "plan-turn",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "completed",
@@ -190,9 +195,8 @@ describe("CodexACPAgent - plan review", () => {
             expect(turnStart).toHaveBeenCalledTimes(1);
             if (action === "cancel") {
                 await fixture.getCodexAcpAgent().cancel({sessionId});
-                // Cancelling the completed turn does not answer its pending permission request.
                 permission.resolve({outcome: {outcome: "cancelled"}});
-                await expect(promptPromise).resolves.toMatchObject({stopReason: "end_turn"});
+                await expect(promptPromise).resolves.toMatchObject({stopReason: "cancelled"});
             } else {
                 permission.resolve({outcome: {outcome: "selected", optionId: "revise_plan"}});
                 await expect(promptPromise).resolves.toMatchObject({stopReason: "end_turn"});
@@ -262,6 +266,7 @@ describe("CodexACPAgent - plan review", () => {
             turn: {
                 id: "implementation-turn",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "completed",
@@ -410,6 +415,7 @@ describe("CodexACPAgent - plan review", () => {
             turn: {
                 id: "implementation-turn",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "completed",
@@ -458,6 +464,7 @@ describe("CodexACPAgent - plan review", () => {
             turn: {
                 id: "implementation-turn",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "failed",
@@ -520,6 +527,7 @@ describe("CodexACPAgent - plan review", () => {
             turn: {
                 id: "implementation-turn",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "inProgress",
@@ -534,6 +542,7 @@ describe("CodexACPAgent - plan review", () => {
             turn: {
                 id: "implementation-turn",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "completed",

@@ -2,6 +2,30 @@
   {
     "sessionId": "thread-1",
     "update": {
+      "toolCallId": "failed-spawn",
+      "title": "spawnAgent",
+      "kind": "other",
+      "status": "failed",
+      "rawInput": {
+        "prompt": null,
+        "senderThreadId": "thread-1",
+        "receiverThreadIds": [],
+        "agentsStates": {},
+        "model": null,
+        "reasoningEffort": null,
+        "status": "failed"
+      },
+      "_meta": {
+        "codex": {
+          "providerSubagents": []
+        }
+      },
+      "sessionUpdate": "tool_call"
+    }
+  },
+  {
+    "sessionId": "thread-1",
+    "update": {
       "sessionId": "thread-1:subagent:worker",
       "capabilities": {},
       "sessionUpdate": "subagent_update"
@@ -60,6 +84,63 @@
   {
     "sessionId": "thread-1:subagent:worker",
     "update": {
+      "messageId": "reply:to:thread-1",
+      "senderSessionId": "thread-1:subagent:worker",
+      "recipientSessionId": "thread-1",
+      "content": [
+        {
+          "text": "Found the cause",
+          "type": "text"
+        }
+      ],
+      "sessionUpdate": "session_message"
+    }
+  },
+  {
+    "sessionId": "thread-1:subagent:worker",
+    "update": {
+      "toolCallId": "reply",
+      "title": "sendMessage",
+      "kind": "other",
+      "status": "completed",
+      "content": [
+        {
+          "sessionId": "thread-1",
+          "type": "session"
+        }
+      ],
+      "rawInput": {
+        "prompt": "Found the cause",
+        "senderThreadId": "worker",
+        "receiverThreadIds": [
+          "thread-1"
+        ],
+        "agentsStates": {},
+        "model": null,
+        "reasoningEffort": null,
+        "status": "completed"
+      },
+      "_meta": {
+        "codex": {
+          "providerSubagents": [
+            {
+              "provider": "codex",
+              "id": "thread-1",
+              "thread_id": "thread-1",
+              "parent_id": "worker",
+              "status": "completed",
+              "summary": "Message sent",
+              "prompt": "Found the cause"
+            }
+          ]
+        }
+      },
+      "sessionUpdate": "tool_call"
+    }
+  },
+  {
+    "sessionId": "thread-1:subagent:worker",
+    "update": {
       "messageId": "task-2",
       "recipientSessionId": "thread-1:subagent:worker",
       "content": [
@@ -75,7 +156,7 @@
     "sessionId": "thread-1:subagent:worker",
     "update": {
       "content": {
-        "text": "Second answer",
+        "text": "[file.ts](/worktrees/worker/file.ts)",
         "type": "text"
       },
       "messageId": "second",

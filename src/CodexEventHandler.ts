@@ -9,10 +9,10 @@ import type {
 } from "./CodexAcpServer";
 import {type Error as AcpError, type PlanEntry, RequestError} from "@agentclientprotocol/sdk/unstable";
 import {ACPSessionConnection, type AcpClientConnection, type UpdateSessionEvent} from "./ACPSessionConnection";
+import {type AccountQuota, isQuotaExceeded, QuotaExceededError} from "./AccountQuota";
 import {normalizeSessionTitle} from "./SessionTitle";
 import type {
     AccountRateLimitsUpdatedNotification,
-    AccountUpdatedNotification,
     AgentMessageDeltaNotification,
     CodexErrorInfo,
     ConfigWarningNotification,
@@ -42,7 +42,7 @@ import {commandUsesTerminal} from "./tool-calls/reporters/CommandReporter";
 import {CompactionReporter} from "./tool-calls/reporters/CompactionReporter";
 import {DynamicToolReporter} from "./tool-calls/reporters/DynamicToolReporter";
 import {FileChangeReporter} from "./tool-calls/reporters/FileChangeReporter";
-import {FileCitationStream, renderFileCitations} from "./CodexFileCitations";
+import {AgentMessageTextStream, renderAgentMessageText} from "./agent-message-text/AgentMessageText";
 import {CodexItemStreamState} from "./CodexItemStreamState";
 import {PLAIN_TOOL_CALL_ITEM_TYPES} from "./CodexSessionToolCalls";
 import {ImageGenerationReporter} from "./tool-calls/reporters/ImageGenerationReporter";
@@ -70,11 +70,11 @@ import {
 import type {SubagentEventRouter} from "./subagents/SubagentEventRouter";
 import {StandardSubagentEventRouter} from "./subagents/StandardSubagentEventRouter";
 import type {SubagentState} from "./subagents/AcpSubagents";
-import {mergeRateLimitSnapshot} from "./RateLimitsMap";
+import {updateRateLimits} from "./RateLimitsMap";
 import {AGENT_FILE_CHANGE_REPORT_MAX_DIFF_BYTES} from "./AgentFileChangeReport";
 import {createSessionNotice} from "./SessionNotice";
 import {isStaleAutomaticTitleEcho} from "./SessionIndexTitles";
-import {readableServiceErrorMessage} from "./ServiceErrorMessage";
+import {readableServiceErrorMessage, userFacingFailureMessage} from "./ServiceErrorMessage";
 
 export { stripShellPrefix };
 
@@ -141,11 +141,6 @@ const SESSION_FAILURE_POLICY: Record<CodexFailureKind, SessionFailurePolicy> = {
     },
 };
 
-const SYNTHETIC_FAILURE_TITLE: Record<"transport_lost" | "internal_error", string> = {
-    transport_lost: "Connection to Codex was lost.",
-    internal_error: "Codex encountered an internal error.",
-};
-
 /**
  * Records sharing an id form one logical banner whose revisions must increase; a new id restarts at 1.
  */
@@ -165,6 +160,9 @@ const STRING_CODEX_ERROR_CATEGORIES: Partial<Record<StringCodexErrorInfo, CodexF
     contextWindowExceeded: "context_exhausted",
     sessionBudgetExceeded: "budget_exhausted",
     usageLimitExceeded: "quota_exhausted",
+    apiKeySpendLimitExceeded: "quota_exhausted",
+    projectSpendLimitExceeded: "quota_exhausted",
+    organizationSpendLimitExceeded: "quota_exhausted",
     rateLimitExceeded: "rate_limited",
     flexUnavailable: "provider_error",
     serverOverloaded: "overloaded",
@@ -263,8 +261,6 @@ export class CodexEventHandler {
     private latestRootTurnId: string | null = null;
     private readonly collectTurnDiffs: boolean;
     private readonly subagents: SubagentEventRouter;
-    /** Connection-level `authStatus` sink; the app-server account push feeds it. */
-    private readonly onAccountUpdated: ((notification: AccountUpdatedNotification) => void) | undefined;
 
     constructor(
         connection: AcpClientConnection,
@@ -272,12 +268,11 @@ export class CodexEventHandler {
         supportsTypedSessionFailures: boolean,
         sessionFailureIds: SessionFailureIds,
         subagents: SubagentEventRouter,
-        onAccountUpdated: ((notification: AccountUpdatedNotification) => void) | undefined,
         collectTurnDiffs: boolean,
         private readonly supportsCompaction: boolean,
         private readonly supportsNotices: boolean,
+        private readonly accountQuota?: AccountQuota,
     ) {
-        this.onAccountUpdated = onAccountUpdated;
         this.sessionState = sessionState;
         this.supportsTypedSessionFailures = supportsTypedSessionFailures;
         this.sessionFailureIds = sessionFailureIds;
@@ -302,7 +297,13 @@ export class CodexEventHandler {
         if (this.isAuthenticationRequiredError(error?.codexErrorInfo ?? null)) {
             return {code: -32000, message: "Authentication required"};
         }
+        if (error && isQuotaExceeded(error.codexErrorInfo)) return this.quotaError(error).toAcpError();
         return {code: -32603, message: readableServiceErrorMessage(error?.message ?? "Codex turn failed.")};
+    }
+
+    private quotaError(error: ErrorNotification["error"], meta?: Record<string, unknown> | null): QuotaExceededError {
+        const data = this.accountQuota?.exceededData(error.codexErrorInfo, this.sessionState.currentModelId);
+        return new QuotaExceededError(error.message, data, meta);
     }
 
     private recordTerminalTurnError(notification: ServerNotification): void {
@@ -343,8 +344,9 @@ export class CodexEventHandler {
         return this.createSessionFailureMeta(failure);
     }
 
-    recordSyntheticTerminalFailure(kind: "transport_lost" | "internal_error", turnId: string | null): void {
-        this.recordSessionFailure(kind, turnId ?? undefined, "error", SYNTHETIC_FAILURE_TITLE[kind]);
+    /** Records a prompt failure that Codex did not report as a turn error, titled by {@link userFacingFailureMessage}. */
+    recordSyntheticTerminalFailure(kind: "transport_lost" | "internal_error", turnId: string | null, error: unknown): void {
+        this.recordSessionFailure(kind, turnId ?? undefined, "error", userFacingFailureMessage(error));
     }
 
     /**
@@ -437,6 +439,14 @@ export class CodexEventHandler {
             this.failure = RequestError.authRequired();
             return;
         }
+        if (turn.status === "failed" && turn.error && isQuotaExceeded(turn.error.codexErrorInfo)
+            && this.failure === null && (!this.supportsTypedSessionFailures || this.session.protocolVersion === 1)) {
+            if (this.supportsTypedSessionFailures) {
+                this.recordTypedSessionFailure({threadId: this.sessionState.sessionId, turnId: turn.id, error: turn.error, willRetry: false});
+            }
+            this.failure = this.quotaError(turn.error, this.getTerminalSessionFailureMeta(turn.id));
+            return;
+        }
         const activeFailure = this.sessionState.sessionFailure;
         if (!this.supportsTypedSessionFailures
             || turn.status !== "failed"
@@ -517,7 +527,12 @@ export class CodexEventHandler {
                 toolCallTitle(updateEvent),
             );
         }
-        if (handledBySubagents) return;
+        if (handledBySubagents) {
+            if (notification.method === "item/completed") {
+                await this.sessionState.asyncTasks.handleNotification(notification, this.subagents.notificationSessionId(notification));
+            }
+            return;
+        }
         if (ignoredBySubagents) return;
         if (updateEvent === undefined) updateEvent = await this.createUpdateEvent(notification);
         if (updateEvent) {
@@ -638,8 +653,8 @@ export class CodexEventHandler {
             case "turn/plan/updated": {
                 this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
                 const update = this.updatePlan(notification.params);
-                if (this.session.protocolVersion !== 2 || notification.params.plan.length !== 0 || update.sessionUpdate !== "plan_update") return update;
-                // Baseline v2 clients can clear the checklist even if they don't act on plan_removed.
+                if (notification.params.plan.length !== 0 || update.sessionUpdate !== "plan_update") return update;
+                // Older clients clear the checklist even if they don't act on plan_removed.
                 await this.publishUpdate(update, this.subagents.notificationSessionId(notification));
                 return {sessionUpdate: "plan_removed", planId: update.plan.planId};
             }
@@ -676,24 +691,26 @@ export class CodexEventHandler {
                 this.latestRootTurnId = this.sessionState.currentTurnId ?? this.latestRootTurnId;
                 this.sessionState.currentTurnId = null;
                 this.sessionState.interruptTurnId = null;
-                if (this.session.protocolVersion === 2 && notification.params.turn.status === "failed") {
-                    for (const update of this.sessionState.openToolCalls.finishOutstanding(undefined,
+                if (this.session.protocolVersion === 2) {
+                    for (const update of this.sessionState.openToolCalls.finishOutstanding(notification.params.turn.id,
                         id => this.session.hasBackgroundItem({type: "terminal", terminalId: id}))) {
                         await this.session.update(update, this.subagents.notificationSessionId(notification));
                     }
+                } else {
+                    this.sessionState.openToolCalls.clear();
                 }
                 this.sessionState.toolCallReports.releaseOpen(this.subagents.notificationSessionId(notification));
-                // An item that missed its item/completed (e.g. dropped by a provider restart
-                // mid-turn) must not linger past its own turn and get failed by a later restart.
-                this.sessionState.openToolCalls.clear();
                 return null;
             case "thread/tokenUsage/updated":
                 return this.createUsageUpdate(notification.params);
-            case "thread/name/updated":
-                if (isStaleAutomaticTitleEcho(this.sessionState, normalizeSessionTitle(notification.params.threadName))) {
+            case "thread/name/updated": {
+                const title = normalizeSessionTitle(notification.params.threadName);
+                const explicitEcho = this.sessionState.sessionIndexExplicitTitle === title;
+                if (isStaleAutomaticTitleEcho(this.sessionState, title) ||
+                    (this.session.protocolVersion === 2 && explicitEcho && this.sessionState.sessionTitle === title)) {
                     return null;
                 }
-                this.sessionState.sessionTitle = normalizeSessionTitle(notification.params.threadName);
+                this.sessionState.sessionTitle = title;
                 this.sessionState.sessionTitleSource = notification.params.threadName == null
                     ? "unset"
                     : "explicit";
@@ -701,7 +718,10 @@ export class CodexEventHandler {
                     sessionUpdate: "session_info_update",
                     title: this.sessionState.sessionTitle,
                 };
+            }
             case "thread/status/changed":
+                // `thread/revert` reloads the thread: it reports `notLoaded`, then `idle`, as before the rewind.
+                if (this.sessionState.rewinding && notification.params.threadId === this.sessionState.sessionId) return null;
                 return this.createCodexSessionInfoUpdate({
                     threadStatus: notification.params.status,
                 });
@@ -738,7 +758,7 @@ export class CodexEventHandler {
                 this.handleRateLimitsUpdated(notification.params);
                 return null;
             case "account/updated":
-                this.onAccountUpdated?.(notification.params);
+                // The connection observes this even when it has no sessions.
                 return null;
             case "configWarning":
                 return await this.createConfigWarningEvent(notification.params);
@@ -779,14 +799,14 @@ export class CodexEventHandler {
                 return this.createThreadGoalUpdatedEvent(notification.params);
             case "thread/goal/cleared":
                 return this.createThreadGoalClearedEvent(notification.params);
-            case "item/commandExecution/terminalInteraction":
-                return this.renderer.render(this.streamsFor(notification.params.threadId).commands.terminalInput(
-                    notification.params.itemId,
-                    notification.params.stdin,
-                ));
-            case "thread/section/changed":
-                // Thread sections have no ACP session update counterpart.
-                return null;
+            case "item/commandExecution/terminalInteraction": {
+                const commands = this.streamsFor(notification.params.threadId).commands;
+                if (this.session.forSession(this.subagents.notificationSessionId(notification))
+                    .hasBackgroundItem({type: "terminal", terminalId: notification.params.itemId})) {
+                    commands.observeTerminal(notification.params.itemId);
+                }
+                return this.renderer.render(commands.terminalInput(notification.params.itemId, notification.params.stdin));
+            }
             case "thread/attachment/updated":
                 // Persisted attachment metadata has no ACP session update counterpart.
                 return null;
@@ -802,6 +822,8 @@ export class CodexEventHandler {
             case "thread/section/changed":
             case "thread/prediction/updated":
             case "thread/deleted":
+            case "thread/search/partial": // ACP does not request streaming thread search.
+            case "thread/sample/textDelta": // Prompt suggestions use the completed sample response.
             case "thread/reverted":
             case "thread/queue/changed":
             case "project/changed":
@@ -878,24 +900,31 @@ export class CodexEventHandler {
 
     private async createTextEvent(event: AgentMessageDeltaNotification): Promise<UpdateSessionEvent | null> {
         const streams = this.streamsFor(event.threadId);
-        let citations = streams.agentMessageCitations.get(event.itemId);
-        if (citations === undefined) {
-            citations = new FileCitationStream(this.sessionState.cwd);
-            streams.agentMessageCitations.set(event.itemId, citations);
+        let stream = streams.agentMessageTexts.get(event.itemId);
+        if (stream === undefined) {
+            stream = new AgentMessageTextStream();
+            streams.agentMessageTexts.set(event.itemId, stream);
         }
-        return this.createAgentMessageText(citations.push(event.delta), event.itemId, event.threadId);
+        const text = stream.push(event.delta, this.workingDirectory(event.threadId));
+        return this.createAgentMessageText(text, event.itemId, event.threadId);
     }
 
     /**
-     * Sends the text a file citation held back, once the message is complete. A message that
+     * Sends the text that streaming held back, once the message is complete. A message that
      * arrives whole, without deltas (an async question, for one), is sent in full.
      */
     private flushAgentMessageText(item: ThreadItem & { type: "agentMessage" }, threadId: string): UpdateSessionEvent | null {
         const streams = this.streamsFor(threadId);
-        const citations = streams.agentMessageCitations.get(item.id);
-        streams.agentMessageCitations.delete(item.id);
-        const text = citations ? citations.flush() : renderFileCitations(item.text, this.sessionState.cwd);
+        const stream = streams.agentMessageTexts.get(item.id);
+        streams.agentMessageTexts.delete(item.id);
+        const cwd = this.workingDirectory(threadId);
+        const text = stream ? stream.flush(cwd) : renderAgentMessageText(item.text, cwd);
         return this.createAgentMessageText(text, item.id, threadId);
+    }
+
+    private workingDirectory(threadId: string): string {
+        return threadId !== this.sessionState.sessionId && this.subagents instanceof StandardSubagentEventRouter
+            ? this.subagents.workingDirectory(threadId, this.sessionState.cwd) : this.sessionState.cwd;
     }
 
     private createAgentMessageText(text: string, itemId: string, threadId: string): UpdateSessionEvent | null {
@@ -1092,8 +1121,6 @@ export class CodexEventHandler {
                 return this.flushAgentMessageText(event.item, event.threadId);
             case "plan":
                 return await this.createCompletedPlanEvent(event.item);
-            case "exitedReviewMode":
-                return this.createExitedReviewModeEvent(event.item);
             case "contextCompaction":
                 return this.supportsCompaction
                     ? this.sessionState.compactions.complete(
@@ -1109,6 +1136,7 @@ export class CodexEventHandler {
             case "userMessage":
             case "hookPrompt":
             case "enteredReviewMode":
+            case "exitedReviewMode":
                 return null;
         }
     }
@@ -1138,14 +1166,6 @@ export class CodexEventHandler {
         if (completed === null) return null;
         this.completedPlan = {itemId: item.id, text: completed.text};
         return completed.update;
-    }
-
-    private createExitedReviewModeEvent(item: ThreadItem & { type: "exitedReviewMode" }): UpdateSessionEvent | null {
-        const text = item.review.trim();
-        if (text.length === 0) {
-            return null;
-        }
-        return createAgentTextMessageChunk(text);
     }
 
     private createContextCompactedEvent(): UpdateSessionEvent {
@@ -1231,13 +1251,12 @@ export class CodexEventHandler {
             // app-server guarantees willRetry=false interrupts this turn; the terminal failure is
             // returned once on PromptResponse._meta rather than duplicated as a session update.
             this.recordTypedSessionFailure(params);
+            if (isQuotaExceeded(error) && this.session.protocolVersion === 1) {
+                this.failure = this.quotaError(params.error, this.getTerminalSessionFailureMeta(params.turnId));
+            }
             return null;
         }
-        if (error === "usageLimitExceeded") {
-            this.failure = RequestError.internalError(
-                this.createTurnErrorData(params.error),
-            );
-        }
+        if (isQuotaExceeded(error)) this.failure = this.quotaError(params.error);
         if (this.failure !== null) {
             failuresShownAsMessages.add(this.failure);
         }
@@ -1402,27 +1421,6 @@ export class CodexEventHandler {
         return typeof details.httpStatusCode === "number" ? details.httpStatusCode : null;
     }
 
-    private createTurnErrorData(error: ErrorNotification["error"]): {
-        message: string;
-        codexErrorInfo?: CodexErrorInfo;
-        additionalDetails?: string;
-    } {
-        const data: {
-            message: string;
-            codexErrorInfo?: CodexErrorInfo;
-            additionalDetails?: string;
-        } = {
-            message: error.additionalDetails ?? error.message,
-        };
-        if (error.codexErrorInfo !== null) {
-            data.codexErrorInfo = error.codexErrorInfo;
-        }
-        if (error.additionalDetails !== null) {
-            data.additionalDetails = error.additionalDetails;
-        }
-        return data;
-    }
-
     private handleTokenUsageUpdated(params: ThreadTokenUsageUpdatedNotification): void {
         const last = toTokenCount(params.tokenUsage.last);
         const total = toTokenCount(params.tokenUsage.total);
@@ -1449,19 +1447,7 @@ export class CodexEventHandler {
     }
 
     private handleRateLimitsUpdated(params: AccountRateLimitsUpdatedNotification): void {
-        if (!this.sessionState.rateLimits) {
-            this.sessionState.rateLimits = new Map();
-        }
-        const limitId = params.rateLimits.limitId ?? "codex";
-        const existingEntry = this.sessionState.rateLimits.get(limitId);
-        const snapshot = existingEntry
-            ? mergeRateLimitSnapshot(existingEntry.snapshot, params.rateLimits)
-            : {...params.rateLimits, limitId};
-        this.sessionState.rateLimits.set(limitId, {
-            limitId: limitId,
-            limitName: snapshot.limitName ?? existingEntry?.limitName ?? limitId,
-            snapshot,
-        });
+        updateRateLimits(this.sessionState.rateLimits ??= new Map(), params.rateLimits);
     }
 
 }

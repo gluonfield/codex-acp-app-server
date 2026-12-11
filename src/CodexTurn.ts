@@ -8,7 +8,7 @@ import {CodexEventHandler, type CompletedPlan, SessionFailureIds} from "./CodexE
 import type {SessionState} from "./CodexAcpServer";
 import type {ServerNotification} from "./app-server";
 import type {TurnCompletedNotification} from "./app-server/v2";
-import {resolveFastServiceTier} from "./FastModeConfig";
+import {resolveServiceTier} from "./FastModeConfig";
 import {logger} from "./Logger";
 import {ModelId} from "./ModelId";
 import {PermissionLifecycleContext} from "./permissions/lifecycle";
@@ -43,7 +43,6 @@ export class CodexTurn {
                 () => {},
                 () => null,
             ),
-            undefined,
             false,
             false,
             false,
@@ -60,7 +59,6 @@ export class CodexTurn {
         );
         const observeInteraction = async (event: ServerNotification) => {
             permissionContext.handleNotification(event);
-            await elicitations.handleNotification(event);
         };
         await codex.subscribeToSessionEvents(
             state.sessionId,
@@ -70,7 +68,7 @@ export class CodexTurn {
             },
             approvals,
             elicitations,
-            false,
+            "hidden",
             observeInteraction,
             async () => null,
         );
@@ -101,9 +99,9 @@ export class CodexTurn {
             request,
             this.state.agentMode,
             model,
-            resolveFastServiceTier(
-                this.state.fastModeEnabled,
-                this.state.currentModelSupportsFast,
+            resolveServiceTier(
+                this.state.speedTier,
+                this.state.currentModelSpeedTiers,
             ),
             disableSummary,
             this.state.cwd,

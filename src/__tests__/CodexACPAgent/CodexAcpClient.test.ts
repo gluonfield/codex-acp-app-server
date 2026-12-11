@@ -1,6 +1,9 @@
 // noinspection ES6RedundantAwait
 
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
+import {mkdir, mkdtemp, realpath, rm, symlink, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {CODEX_API_KEY_ENV_VAR, OPENAI_API_KEY_ENV_VAR, type CodexAuthRequest} from "../../CodexAuthMethod";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import {
@@ -102,6 +105,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             // The auth check of session/new. The session open reuses this read, so it reads the account once.
             "account/read",
             "permissionProfile/list",
+            "configRequirements/read",
             "config/read",
             "thread/start",
             "model/list",
@@ -648,6 +652,139 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             developerInstructions: "side instructions",
         });
         expect(threadStart).not.toHaveBeenCalled();
+    });
+
+    function createPermissionProfileFixture(
+        config: Record<string, unknown>,
+        readRequirements: () => Promise<unknown> = async () => ({requirements: null}),
+    ) {
+        vi.stubEnv("INITIAL_AGENT_MODE", undefined);
+        const mockFixture = createCodexMockTestFixture();
+        const codexAcpClient = mockFixture.getCodexAcpClient();
+        const codexAcpAgent = mockFixture.getCodexAcpAgent();
+        const codexAppServerClient = mockFixture.getCodexAppServerClient();
+
+        vi.spyOn(codexAcpClient, "readAuthRequirement").mockResolvedValue({required: false, account: null});
+        vi.spyOn(codexAcpClient, "getAccount").mockResolvedValue({account: null, userId: null, requiresOpenaiAuth: false});
+        vi.spyOn(codexAppServerClient, "listSkills").mockResolvedValue({data: []});
+        const configReadSpy = vi.spyOn(codexAppServerClient, "configRead").mockResolvedValue({config} as any);
+        vi.spyOn(codexAppServerClient, "configRequirementsRead").mockImplementation(readRequirements as any);
+        const listPermissionProfilesSpy = vi.spyOn(codexAppServerClient, "listPermissionProfiles")
+            .mockResolvedValueOnce({
+                data: [{id: ":workspace", description: null, allowed: true}],
+                nextCursor: "next-page",
+            })
+            .mockResolvedValueOnce({
+                data: [{id: "team-default", description: "Team default permissions", allowed: true}],
+                nextCursor: null,
+            });
+        const threadResponse = {
+            thread: {id: "thread-id", turns: [], status: {type: "idle"}},
+            model: "gpt-5",
+            modelProvider: "openai",
+            reasoningEffort: "medium",
+            serviceTier: null,
+            activePermissionProfile: {id: "team-default", extends: ":workspace"},
+            approvalPolicy: "on-request",
+            approvalsReviewer: "user",
+        };
+        const threadStart = vi.spyOn(codexAppServerClient, "threadStart").mockResolvedValue(threadResponse as any);
+        vi.spyOn(codexAppServerClient, "threadResume").mockResolvedValue(threadResponse as any);
+        vi.spyOn(codexAppServerClient, "threadFork").mockResolvedValue(threadResponse as any);
+        vi.spyOn(codexAppServerClient, "threadReadWithHistory").mockResolvedValue({thread: threadResponse.thread} as any);
+        vi.spyOn(codexAppServerClient, "listModels").mockResolvedValue({
+            data: [createTestModel({id: "gpt-5"})],
+            nextCursor: null,
+        });
+        return {codexAcpAgent, listPermissionProfilesSpy, configReadSpy, threadStart};
+    }
+
+    it("preserves inherited trust for additional directories outside the working directory's config layers", async () => {
+        const dir = await realpath(await mkdtemp(join(tmpdir(), "codex-acp-roots-")));
+        onTestFinished(() => rm(dir, {recursive: true, force: true}));
+        const cwd = join(dir, "workspace");
+        const project = join(dir, "project");
+        const child = join(project, "child");
+        const alias = join(dir, "alias");
+        await mkdir(cwd);
+        await mkdir(child, {recursive: true});
+        await writeFile(join(project, "project.marker"), "");
+        await symlink(child, alias, "junction");
+        const {codexAcpAgent, threadStart} = createPermissionProfileFixture({
+            project_root_markers: ["project.marker"], projects: {[project]: {trust_level: "untrusted"}},
+        });
+
+        await codexAcpAgent.newSession({cwd, additionalDirectories: [child, alias], mcpServers: []});
+
+        expect(threadStart.mock.calls[0]![0].config).toMatchObject({
+            sandbox_workspace_write: {writable_roots: [child, alias]},
+        });
+        expect(threadStart.mock.calls[0]![0].config?.["projects"]).toEqual({[cwd]: {trust_level: "trusted"}});
+    });
+
+    it.each([
+        "newSession", "loadSession", "resumeSession", "forkSession",
+    ] as const)('restores a custom profile via %s with configured approvals', async method => {
+        const {codexAcpAgent, listPermissionProfilesSpy, configReadSpy} = createPermissionProfileFixture({
+            approval_policy: "never",
+            approvals_reviewer: "auto_review",
+        });
+
+        const session = await codexAcpAgent[method]({cwd: "/workspace", mcpServers: [], sessionId: "thread-id"});
+
+        expect(listPermissionProfilesSpy).toHaveBeenNthCalledWith(1, {cwd: "/workspace", cursor: null});
+        expect(listPermissionProfilesSpy).toHaveBeenNthCalledWith(2, {cwd: "/workspace", cursor: "next-page"});
+        expect(configReadSpy).toHaveBeenCalledWith({includeLayers: true, cwd: "/workspace"});
+        expect(session.modes?.currentModeId).toBe("permission-profile:team-default");
+        expect(session.configOptions?.find(option => option.id === "mode")?.currentValue)
+            .toBe("permission-profile:team-default");
+        expect(codexAcpAgent.getSessionState("thread-id").agentMode).toMatchObject({
+            permissionProfileId: "team-default",
+            approvalPolicy: "never",
+            approvalsReviewer: "auto_review",
+        });
+    });
+
+    it.each([
+        "newSession", "loadSession", "resumeSession", "forkSession",
+    ] as const)('offers only the modes that managed requirements allow via %s', async method => {
+        const {codexAcpAgent} = createPermissionProfileFixture({}, async () => ({
+            requirements: {allowedApprovalsReviewers: ["user"], allowedApprovalPolicies: null, allowedSandboxModes: null},
+        }));
+
+        const session = await codexAcpAgent[method]({cwd: "/workspace", mcpServers: [], sessionId: "thread-id"});
+
+        expect(session.modes?.availableModes.map(mode => mode.id))
+            .toEqual(["read-only", "workspace-write", "agent-full-access", "permission-profile:team-default"]);
+    });
+
+    it('offers every mode when Codex cannot read the requirements', async () => {
+        const {codexAcpAgent} = createPermissionProfileFixture({}, async () => {
+            throw new Error("method not found");
+        });
+
+        const session = await codexAcpAgent.newSession({cwd: "/workspace", mcpServers: []});
+
+        expect(session.modes?.availableModes.map(mode => mode.id))
+            .toEqual([...AgentMode.all().map(mode => mode.id), "permission-profile:team-default"]);
+    });
+
+    it.each([
+        {
+            configCase: "absent approval defaults", config: {},
+            expected: {approvalPolicy: "on-request", approvalsReviewer: "user"},
+        },
+        {
+            configCase: "configured automatic approvals",
+            config: {approval_policy: "never", approvals_reviewer: "auto_review"},
+            expected: {approvalPolicy: "never", approvalsReviewer: "auto_review"},
+        },
+    ])('uses $configCase for custom profile modes', async ({config, expected}) => {
+        const {codexAcpAgent} = createPermissionProfileFixture(config);
+
+        await codexAcpAgent.newSession({cwd: "/workspace", mcpServers: []});
+
+        expect(codexAcpAgent.getSessionState("thread-id").agentMode).toMatchObject(expected);
     });
 
     it('applies ACP additional directories to resumed and loaded sessions explicitly', async () => {
@@ -1558,6 +1695,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
         return {
             id,
             items: [],
+            clientTurnId: null,
             rootTurnId: null,
             itemsView: "notLoaded" as const,
             status,
@@ -1946,6 +2084,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             turn: {
                 id: "turn-id",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "completed",
@@ -4008,7 +4147,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
 
         await codexAcpAgent.authenticate({methodId: "api-key"});
 
-        expect(authenticateSpy).toHaveBeenCalledWith({methodId: "api-key"}, undefined, undefined);
+        expect(authenticateSpy).toHaveBeenCalledWith({methodId: "api-key"}, undefined, expect.any(AbortSignal));
         expect(getAccountSpy).toHaveBeenCalledTimes(4);
         expect(codexAcpAgent.getSessionState(session1.sessionId)).toMatchObject({
             account: { type: "apiKey" },
@@ -4017,6 +4156,60 @@ describe('ACP server test', { timeout: 40_000 }, () => {
         expect(codexAcpAgent.getSessionState(session2.sessionId)).toMatchObject({
             account: { type: "apiKey" },
             authConfigured: true,
+        });
+    });
+
+    it('does not overwrite OpenAI session auth state when gateway auth succeeds', async () => {
+        const mockFixture = createCodexMockTestFixture();
+        const codexAcpAgent = mockFixture.getCodexAcpAgent();
+        const codexAcpClient = mockFixture.getCodexAcpClient();
+        const model = createTestModel();
+        const currentModelId = ModelId.create(model.id, model.defaultReasoningEffort).toString();
+
+        vi.spyOn(codexAcpClient, "readAuthRequirement").mockResolvedValue({required: false, account: null});
+        vi.spyOn(codexAcpClient, "getModelProvider").mockReturnValue(null);
+        const getAccountSpy = vi.spyOn(codexAcpClient, "getAccount")
+            .mockResolvedValue({
+                account: { type: "apiKey" },
+                userId: null,
+                requiresOpenaiAuth: false,
+            });
+        vi.spyOn(codexAcpClient, "newSession").mockResolvedValue({
+            sessionId: "openai-session",
+            currentModelId,
+            models: [model],
+            collaborationMode: "default",
+            modelProvider: "openai",
+            additionalDirectories: [],
+        });
+        const authenticateSpy = vi.spyOn(codexAcpClient, "authenticate").mockResolvedValue(true);
+
+        const session = await codexAcpAgent.newSession({cwd: "/workspace", mcpServers: []});
+        expect(codexAcpAgent.getSessionState(session.sessionId)).toMatchObject({
+            account: { type: "apiKey" },
+            authConfigured: true,
+            authProvider: "openai",
+        });
+
+        const gatewayAuthRequest: CodexAuthRequest = {
+            methodId: "gateway",
+            _meta: {
+                "gateway": {
+                    baseUrl: "https://www.example.com",
+                    headers: {
+                        "Custom-Auth-Header": "TOKEN",
+                    },
+                },
+            },
+        };
+        await codexAcpAgent.authenticate(gatewayAuthRequest);
+
+        expect(authenticateSpy).toHaveBeenCalledWith(gatewayAuthRequest, undefined, expect.any(AbortSignal));
+        expect(getAccountSpy).toHaveBeenCalledTimes(1);
+        expect(codexAcpAgent.getSessionState(session.sessionId)).toMatchObject({
+            account: { type: "apiKey" },
+            authConfigured: true,
+            authProvider: "openai",
         });
     });
 
@@ -4239,6 +4432,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             turn: {
                 id: "turn-id",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "inProgress",
@@ -4253,6 +4447,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             turn: {
                 id: "turn-id",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "completed",
@@ -4275,6 +4470,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             turn: {
                 id: turnId,
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status: "inProgress",
@@ -4292,6 +4488,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             turn: {
                 id: "review-turn-id",
                 items: [],
+                clientTurnId: null,
                 rootTurnId: null,
                 itemsView: "notLoaded",
                 status,
@@ -4491,7 +4688,10 @@ describe('ACP server test', { timeout: 40_000 }, () => {
         await expect(mockFixture.getAcpConnectionDump([])).toMatchFileSnapshot("data/command-status-with-rate-limits.json");
     });
 
-    it ('should refresh the complete rate-limit snapshot for status', async () => {
+    it.each([
+        {unit: "credit", used: "8000", limit: "25000", expected: "8,000 of 25,000 credits"},
+        {unit: "usd", used: "8.25", limit: "25", expected: "$8.25 of $25.00"},
+    ] as const)('should refresh the complete rate-limit snapshot for status ($unit)', async ({unit, used, limit, expected}) => {
         const {mockFixture, sessionState} = setupPromptFixture();
         vi.spyOn(mockFixture.getCodexAcpClient(), "getRateLimits").mockResolvedValue({
             ordinaryUsageAllowed: null,
@@ -4502,8 +4702,9 @@ describe('ACP server test', { timeout: 40_000 }, () => {
                 secondary: {usedPercent: 25, resetsAt: null, windowDurationMins: 10080},
                 credits: {hasCredits: false, unlimited: false, balance: "0"},
                 individualLimit: {
-                    limit: "25000",
-                    used: "8000",
+                    unit,
+                    limit,
+                    used,
                     remainingPercent: 72,
                     resetsAt: Date.UTC(2026, 8, 30, 12) / 1000,
                 },
@@ -4528,7 +4729,7 @@ describe('ACP server test', { timeout: 40_000 }, () => {
         expect(dump).toContain("**Codex Weekly limit:** 75% left");
         expect(dump).toContain("**Codex Credits:** 0");
         expect(dump).toContain(
-            "**Codex individual spend limit:** 72% left (8,000 of 25,000 credits used; resets Sep 30)",
+            `**Codex individual spend limit:** 72% left (${expected} used; resets Sep 30)`,
         );
     });
 
@@ -4592,40 +4793,6 @@ describe('ACP server test', { timeout: 40_000 }, () => {
         });
 
         await expect(mockFixture.getAcpConnectionDump([])).toMatchFileSnapshot("data/context-compaction-lifecycle.json");
-    });
-
-    it ('should surface exitedReviewMode item as user-visible review output', async () => {
-        const sessionId = "test-session-id";
-        const { mockFixture } = setupPromptFixture({ sessionId });
-
-        await mockFixture.getCodexAcpAgent().prompt({
-            sessionId,
-            prompt: [{ type: "text", text: "test" }],
-        });
-
-        mockFixture.clearAcpConnectionDump();
-
-        mockFixture.sendServerNotification({
-            method: "item/completed",
-            params: {
-                threadId: sessionId,
-                turnId: "turn-id",
-                completedAtMs: 0,
-                item: {
-                    type: "exitedReviewMode",
-                    id: "review-output-id",
-                    review: "No findings.",
-                },
-            },
-        });
-
-        await vi.waitFor(() => {
-            const events = mockFixture.getAcpConnectionEvents([]);
-            expect(events.length).toBeGreaterThan(0);
-        });
-
-        const [event] = mockFixture.getAcpConnectionEvents([]);
-        expect(event!.args[0].update.content.text).toBe("No findings.");
     });
 
     it ('should accumulate rate limits from multiple notifications', async () => {

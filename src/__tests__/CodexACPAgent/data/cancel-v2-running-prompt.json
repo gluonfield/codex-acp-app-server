@@ -58,7 +58,74 @@
     }
   },
   {
+    "codexNotification": "item/started"
+  },
+  {
     "codexNotification": "turn/completed"
+  },
+  {
+    "sessionUpdate": {
+      "title": "Hello",
+      "sessionUpdate": "session_info_update"
+    }
+  },
+  {
+    "sessionUpdate": {
+      "terminalId": "unfinished",
+      "command": "sleep 12",
+      "cwd": "/workspace",
+      "sessionUpdate": "terminal_update"
+    }
+  },
+  {
+    "sessionUpdate": {
+      "toolCallId": "unfinished",
+      "title": "sleep 12",
+      "kind": "execute",
+      "status": "in_progress",
+      "content": [
+        {
+          "terminalId": "unfinished",
+          "type": "terminal"
+        }
+      ],
+      "rawInput": {
+        "command": "sleep 12",
+        "cwd": "/workspace"
+      },
+      "sessionUpdate": "tool_call_update"
+    }
+  },
+  {
+    "sessionUpdate": {
+      "terminalId": "unfinished",
+      "exitStatus": {
+        "exitCode": null,
+        "signal": null
+      },
+      "sessionUpdate": "terminal_update"
+    }
+  },
+  {
+    "sessionUpdate": {
+      "toolCallId": "unfinished",
+      "status": "failed",
+      "sessionUpdate": "tool_call_update"
+    }
+  },
+  {
+    "sessionUpdate": {
+      "cursorId": "after:turn-1",
+      "capabilities": {
+        "fork": {}
+      },
+      "anchor": {
+        "toolCallId": "unfinished",
+        "position": "after",
+        "type": "tool_call"
+      },
+      "sessionUpdate": "cursor_update"
+    }
   },
   {
     "sessionUpdate": {

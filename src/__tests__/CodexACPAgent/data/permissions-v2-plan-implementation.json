@@ -1,46 +1,10 @@
 [
   {
-    "codexRequest": "turn/start",
-    "params": {
-      "threadId": "thread-1",
-      "input": [
-        {
-          "type": "text",
-          "text": "Hello",
-          "text_elements": []
-        }
-      ],
-      "approvalPolicy": "on-request",
-      "approvalsReviewer": "auto_review",
-      "sandboxPolicy": {
-        "type": "workspaceWrite",
-        "writableRoots": [],
-        "networkAccess": false,
-        "excludeTmpdirEnvVar": false,
-        "excludeSlashTmp": false
-      },
-      "summary": null,
-      "effort": "medium",
-      "model": "gpt-5",
-      "serviceTier": null,
-      "clientUserMessageId": "<messageId>"
-    }
-  },
-  {
-    "codexResponse": "turn/start"
-  },
-  {
     "sessionUpdate": {
       "background": [],
       "state": "running",
       "sessionUpdate": "state_update"
     }
-  },
-  {
-    "codexNotification": "turn/started"
-  },
-  {
-    "codexNotification": "item/completed"
   },
   {
     "sessionUpdate": {
@@ -58,10 +22,10 @@
     }
   },
   {
-    "codexNotification": "item/completed"
-  },
-  {
-    "codexNotification": "turn/completed"
+    "sessionUpdate": {
+      "title": "Hello",
+      "sessionUpdate": "session_info_update"
+    }
   },
   {
     "sessionUpdate": {
@@ -204,45 +168,6 @@
     }
   },
   {
-    "codexRequest": "turn/start",
-    "params": {
-      "threadId": "thread-1",
-      "input": [
-        {
-          "type": "text",
-          "text": "Implement the approved plan.",
-          "text_elements": []
-        }
-      ],
-      "approvalPolicy": "on-request",
-      "approvalsReviewer": "auto_review",
-      "sandboxPolicy": {
-        "type": "workspaceWrite",
-        "writableRoots": [],
-        "networkAccess": false,
-        "excludeTmpdirEnvVar": false,
-        "excludeSlashTmp": false
-      },
-      "summary": null,
-      "effort": "medium",
-      "model": "gpt-5",
-      "serviceTier": null,
-      "clientUserMessageId": "<implementationId>"
-    }
-  },
-  {
-    "codexResponse": "turn/start"
-  },
-  {
-    "codexNotification": "turn/started"
-  },
-  {
-    "codexNotification": "item/completed"
-  },
-  {
-    "codexNotification": "turn/completed"
-  },
-  {
     "sessionUpdate": {
       "background": [],
       "state": "running",
@@ -251,18 +176,16 @@
   },
   {
     "sessionUpdate": {
-      "messageId": "<implementationId>",
-      "content": {
-        "text": "Implement the approved plan.",
-        "type": "text"
+      "cursorId": "after:turn-2",
+      "capabilities": {
+        "fork": {}
       },
-      "sessionUpdate": "user_message_chunk"
-    }
-  },
-  {
-    "sessionUpdate": {
-      "title": "Hello",
-      "sessionUpdate": "session_info_update"
+      "anchor": {
+        "messageId": "<messageId>",
+        "position": "after",
+        "type": "user_message"
+      },
+      "sessionUpdate": "cursor_update"
     }
   },
   {

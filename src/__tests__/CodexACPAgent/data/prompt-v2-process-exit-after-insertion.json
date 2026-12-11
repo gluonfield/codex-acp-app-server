@@ -62,6 +62,12 @@
       },
       {
         "sessionUpdate": {
+          "title": "Hello",
+          "sessionUpdate": "session_info_update"
+        }
+      },
+      {
+        "sessionUpdate": {
           "messageId": "<agentMessageId>",
           "content": {
             "text": "Connection to Codex was lost.",
@@ -150,6 +156,12 @@
       {
         "promptResponse": {
           "messageId": "<messageId>"
+        }
+      },
+      {
+        "sessionUpdate": {
+          "title": "Hello",
+          "sessionUpdate": "session_info_update"
         }
       },
       {

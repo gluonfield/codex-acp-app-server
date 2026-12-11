@@ -1,6 +1,6 @@
 # Client-set session titles
 
-The adapter supports the unstable ACP `session/set_title` method on v1 and v2.
+The adapter supports the standard ACP `session/set_title` method on v1 and v2.
 It advertises `agentCapabilities.sessionCapabilities.title: {}` on v1 and
 `capabilities.session.title: {}` on v2. No Client capability or AIR extension
 is required.
@@ -37,3 +37,10 @@ A successful request suppresses the adapter's automatic title writes, including
 generation already in flight. It does not stop later user-initiated renames.
 The existing AIR `_session/rename` extension uses the same implementation and
 keeps its empty result and capability gate.
+
+For a new, unnamed session, the first recorded prompt with nonblank text starts
+title generation in a separate Codex thread. The adapter sends the generated
+title in a `session_info_update` as soon as Codex saves it, even if the main
+turn is still running. If generation or saving fails, the adapter sends the
+normalized prompt text as the fallback title. A prompt that Codex never records
+produces no title.

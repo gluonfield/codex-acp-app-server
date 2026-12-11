@@ -6,10 +6,8 @@
     "version": "<version>"
   },
   "agentCapabilities": {
-    "auth": {
-      "logout": {}
-    },
     "providers": {},
+    "quota": {},
     "loadSession": true,
     "promptCapabilities": {
       "embeddedContext": true,
@@ -21,6 +19,7 @@
       "close": {},
       "delete": {},
       "fork": {},
+      "options": {},
       "title": {},
       "additionalDirectories": {},
       "systemPrompt": {}
@@ -34,38 +33,14 @@
       "authStatus": {}
     }
   },
-  "authMethods": [
-    {
-      "id": "api-key",
-      "name": "API Key",
-      "description": "Use an API key to authenticate",
-      "_meta": {
-        "api-key": {
-          "provider": "openai"
-        }
-      }
-    },
-    {
-      "id": "chat-gpt",
-      "name": "ChatGPT",
-      "description": "Use ChatGPT to authenticate"
-    },
-    {
-      "id": "gateway",
-      "name": "Custom model gateway",
-      "description": "Use a custom gateway to authenticate and access models",
-      "_meta": {
-        "gateway": {
-          "protocol": "openai",
-          "restartRequired": "false"
-        }
-      }
-    }
-  ],
+  "authMethods": [],
   "_meta": {
     "steering": {
       "supported": true,
       "waitForCompletion": true
+    },
+    "sessionRead": {
+      "supported": true
     }
   }
 }

@@ -11,6 +11,7 @@ function createTurn(id: string, status: "inProgress" | "completed" | "interrupte
     return {
         id,
         items: [],
+        clientTurnId: null,
         rootTurnId: null,
         itemsView: "notLoaded" as const,
         status,
@@ -168,7 +169,7 @@ describe('_session/steering', () => {
         const results = await Promise.allSettled([promptPromise, steerPromise])
         if (status === "failed") {
             for (const result of results) {
-                expect(result).toMatchObject({status: "rejected", reason: {code: -32603, data: {message: "provider failure"}}})
+                expect(result).toMatchObject({status: "rejected", reason: {code: -32003, message: "provider failure"}})
             }
         } else {
             const stopReason = status === "interrupted" ? "cancelled" : "end_turn"
@@ -308,7 +309,7 @@ describe('_session/steering', () => {
         }
         turnCompleted.resolve({threadId: "session-id", turn})
         if (status === "failed") {
-            await expect(steerPromise).rejects.toMatchObject({code: -32603, data: {message: "provider failure"}})
+            await expect(steerPromise).rejects.toMatchObject({code: -32003, message: "provider failure"})
         } else {
             const stopReason = status === "interrupted" ? "cancelled" : "end_turn"
             await expect(steerPromise).resolves.toEqual({outcome: "startedNewTurn", stopReason})

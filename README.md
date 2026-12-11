@@ -6,6 +6,8 @@ Use [OpenAI Codex](https://github.com/openai/codex) from [Agent Client Protocol]
 
 `codex-acp` is a stdio ACP agent server. It starts the Codex App Server, translates ACP requests into Codex operations, and maps Codex events back into the client.
 
+The Jaz adapter `2.14.0-jaz.1` uses upstream Codex ACP `2.14.0` with Codex CLI `0.177.1`. Codex provides the live model catalog, including `gpt-6.3-astra` and its supported reasoning and speed options.
+
 ## Features
 
 - ChatGPT and API key authentication.
@@ -22,6 +24,7 @@ Use [OpenAI Codex](https://github.com/openai/codex) from [Agent Client Protocol]
 - Session-scoped long-running goals in AIR through the [goal extension](docs/air-extensions.md#goal).
 - Typed warnings and errors through the opt-in [AIR session failure extension](docs/air-extensions.md#session-failure).
 - All AIR extensions, capabilities, and `_meta` keys: [AIR extensions](docs/air-extensions.md).
+- For AIR, the [model list](docs/model-list.md) of an API key source: which models a session offers, in which order, and as which Codex model.
 - A per-turn [agent file-change report](docs/air-extensions.md#agent-file-change-report) after capability negotiation.
 - Client-provided MCP servers over stdio, HTTP, or the existing ACP connection ([MCP-over-ACP](docs/mcp-over-acp.md)).
 - Slash commands: `/status`, `/mcp` (with `/mcp reconnect`), `/skills`, `/goal`, `/review`, `/review-branch`, `/review-commit`, `/side`, `/btw`, `/init`, `/compact`, and `/logout`, as well as configured skills.
@@ -53,6 +56,12 @@ The adapter advertises ACP auth methods during initialization. Clients can authe
 
 - ChatGPT login. Set `NO_BROWSER=1` to hide this method in remote or browserless environments.
 - API key via `CODEX_API_KEY` or `OPENAI_API_KEY`.
+
+See [authentication](docs/authentication.md) for each method's flow and outcomes.
+
+Clients can [query authentication status](docs/auth-status.md) before starting a session.
+
+A chat stays on the model provider it was created with. Resuming it on another provider fails with a [typed error](docs/session-model-provider.md).
 
 ## Runtime options
 
@@ -97,9 +106,10 @@ See [readme-dev.md](readme-dev.md) for local client configuration, binary packag
 
 ### Subagent sessions
 
-Codex subagents are reported as ACP child sessions that follow the ACP [Subagent Sessions RFD](https://agentclientprotocol.com/rfds/subagents). A v1 client opts in with `clientCapabilities.subagents: {}` during `initialize`. A v2 client gets them without negotiation. The adapter announces each child with `subagent_update`, reports delegated tasks as `session_message`, and references children from collaboration tool calls with `session` content. A client can cancel a child's current work with `session/cancel`.
+Codex subagents are reported as [ACP child sessions](https://agentclientprotocol.com/protocol/v2/subagents). A v1 client opts in with `clientCapabilities.subagents: {}` during `initialize`. A v2 client gets them without negotiation. The adapter announces each child with `subagent_update`, reports delegated tasks as `session_message`, and references children from collaboration tool calls with `session` content. A client can cancel a child's current work with `session/cancel`.
 
-JetBrains AIR clients keep an older private contract instead. Without either contract, the subagent lifecycle stays an ordinary ACP tool call.
+Air v1 clients can use an older private contract. ACP v2 always uses the standard contract.
+Without either contract, the subagent lifecycle stays an ordinary ACP tool call.
 
 See [docs/subagent-sessions.md](docs/subagent-sessions.md) for both contracts, `session/load` replay, and the fallback.
 

@@ -1,4 +1,5 @@
 import type {ContentBlock} from "@agentclientprotocol/sdk/unstable";
+import type {MessagePhase} from "./app-server/MessagePhase";
 import type {UpdateSessionEvent} from "./ACPSessionConnection";
 import {AIR_MESSAGE_PHASE_KEY, airOnlyMeta} from "./AirExtension";
 import {ASSISTANT_META, type ClientCapabilities} from "./tool-calls/ClientCapabilities";
@@ -6,7 +7,7 @@ import {ASSISTANT_META, type ClientCapabilities} from "./tool-calls/ClientCapabi
 type AcpMeta = Record<string, unknown>;
 
 export function createMessagePhaseMeta(
-    phase: string | null | undefined, capabilities: ClientCapabilities, replace = false,
+    phase: MessagePhase | null, capabilities: ClientCapabilities, replace = false,
 ): AcpMeta | undefined {
     if (!phase && !replace) return undefined;
     if (capabilities.assistantItems) {

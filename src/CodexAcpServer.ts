@@ -8,7 +8,7 @@ import {isRecord} from "./permissions/json";
 import {validateInitialConfigOptions} from "./SessionConfigOptions";
 import {PermissionLifecycleContext} from "./permissions/lifecycle";
 import {CodexElicitationHandler} from "./CodexElicitationHandler";
-import {renderAgentMessageText} from "./agent-message-text/AgentMessageText";
+import {completedMessage, reasoningParts} from "./CodexAssistantMessages";
 import {type CodexAuthRequest, getCodexAuthMethods, getCodexAuthMethodsV2, isCodexAuthRequest} from "./CodexAuthMethod";
 import {clientSupportsUrlElicitation} from "./ElicitationCapabilities";
 import type {ProviderStartupConfig} from "./CodexConfigOverride";
@@ -5173,19 +5173,11 @@ export class CodexAcpServer {
             case "subAgentActivity":
                 return [renderer.render(SubagentActivityReporter.activity(item, "completed", "start"))];
             case "agentMessage": {
-                const text = renderAgentMessageText(item.text, sessionState.cwd);
-                // A message that was only a heartbeat block has nothing to show.
-                if (text.length === 0) return [];
-                const meta = createMessagePhaseMeta(item.phase, sessionState.clientCapabilities);
-                return [{
-                    sessionUpdate: "agent_message_chunk",
-                    messageId: item.id,
-                    content: { type: "text", text },
-                    ...(meta ? { _meta: meta } : {}),
-                }];
+                const message = completedMessage(item, sessionState.cwd, sessionState.clientCapabilities);
+                return message ? [message] : [];
             }
             case "reasoning":
-                return this.createReasoningUpdates(item);
+                return reasoningParts(item, sessionState.clientCapabilities).map(text => createAgentTextThoughtChunk(text, item.id));
             case "fileChange":
                 return [renderer.render(FileChangeReporter.started(item, renderer.capabilities.diffPatchFormat))];
             case "commandExecution":
@@ -5249,13 +5241,6 @@ export class CodexAcpServer {
             content.push(...contentBlocks[index]!);
         }
         return content;
-    }
-
-    private createReasoningUpdates(
-        item: ThreadItem & { type: "reasoning" },
-    ): UpdateSessionEvent[] {
-        const parts = this.capabilities.assistantItems || item.summary.length > 0 ? item.summary : item.content;
-        return parts.map((text) => createAgentTextThoughtChunk(text, item.id));
     }
 
     private createReviewModeUpdate(id: string, status: string): UpdateSessionEvent {

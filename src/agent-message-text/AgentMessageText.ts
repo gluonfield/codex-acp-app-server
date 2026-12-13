@@ -26,7 +26,6 @@ const STEPS: readonly AgentMessageTextStep[] = [
 /** Converts streamed agent message text, holding back what a later delta may still change. */
 export class AgentMessageTextStream {
     private readonly streams = STEPS.map(step => step.createStream());
-    reported = "";
 
     push(delta: string, cwd: string): string {
         return this.streams.reduce((text, stream) => stream.push(text, cwd), delta);

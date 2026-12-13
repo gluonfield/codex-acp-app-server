@@ -13,7 +13,6 @@ import {type AccountQuota, isQuotaExceeded, QuotaExceededError} from "./AccountQ
 import {normalizeSessionTitle} from "./SessionTitle";
 import type {
     AccountRateLimitsUpdatedNotification,
-    AgentMessageDeltaNotification,
     CodexErrorInfo,
     ConfigWarningNotification,
     DeprecationNoticeNotification,
@@ -42,7 +41,7 @@ import {commandUsesTerminal} from "./tool-calls/reporters/CommandReporter";
 import {CompactionReporter} from "./tool-calls/reporters/CompactionReporter";
 import {DynamicToolReporter} from "./tool-calls/reporters/DynamicToolReporter";
 import {FileChangeReporter} from "./tool-calls/reporters/FileChangeReporter";
-import {AgentMessageTextStream, renderAgentMessageText} from "./agent-message-text/AgentMessageText";
+import {reasoningParts} from "./CodexAssistantMessages";
 import {CodexItemStreamState} from "./CodexItemStreamState";
 import {PLAIN_TOOL_CALL_ITEM_TYPES} from "./CodexSessionToolCalls";
 import {ImageGenerationReporter} from "./tool-calls/reporters/ImageGenerationReporter";
@@ -52,7 +51,6 @@ import {WebSearchReporter} from "./tool-calls/reporters/WebSearchReporter";
 import {CodexPlanStream, structuredPlanUpdate} from "./CodexPlanStream";
 import {isWorkspaceRoutingUnavailableMessage} from "./CodexThreadErrors";
 import {
-    createMessagePhaseMeta,
     createAgentTextMessageChunk,
     createAgentTextThoughtChunk,
 } from "./ContentChunks";
@@ -636,7 +634,9 @@ export class CodexEventHandler {
         switch (notification.method) {
             case "item/agentMessage/delta":
                 this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
-                return await this.createTextEvent(notification.params);
+                return this.streamsFor(notification.params.threadId).messages.delta(
+                    notification.params, this.workingDirectory(notification.params.threadId), this.sessionState.clientCapabilities,
+                );
             case "item/plan/delta":
                 this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
                 return this.plans.delta(notification.params.itemId, notification.params.delta);
@@ -899,51 +899,9 @@ export class CodexEventHandler {
         };
     }
 
-    private async createTextEvent(event: AgentMessageDeltaNotification): Promise<UpdateSessionEvent | null> {
-        const streams = this.streamsFor(event.threadId);
-        let stream = streams.agentMessageTexts.get(event.itemId);
-        if (stream === undefined) {
-            stream = new AgentMessageTextStream();
-            streams.agentMessageTexts.set(event.itemId, stream);
-        }
-        const text = stream.push(event.delta, this.workingDirectory(event.threadId));
-        if (this.sessionState.clientCapabilities.assistantItems) stream.reported += text;
-        return this.createAgentMessageText(text, event.itemId, streams.agentMessagePhases.get(event.itemId));
-    }
-
-    /**
-     * Sends the text that streaming held back, once the message is complete. A message that
-     * arrives whole, without deltas (an async question, for one), is sent in full.
-     */
-    private flushAgentMessageText(item: ThreadItem & { type: "agentMessage" }, threadId: string): UpdateSessionEvent | null {
-        const streams = this.streamsFor(threadId);
-        const stream = streams.agentMessageTexts.get(item.id);
-        streams.agentMessageTexts.delete(item.id);
-        const cwd = this.workingDirectory(threadId);
-        const phase = streams.agentMessagePhases.get(item.id) ?? null;
-        streams.agentMessagePhases.delete(item.id);
-        if (stream?.reported) {
-            const completed = item.text ? renderAgentMessageText(item.text, cwd) : stream.reported + stream.flush(cwd);
-            if (item.phase !== phase || !completed.startsWith(stream.reported)) {
-                return this.createAgentMessageText(completed, item.id, item.phase, true);
-            }
-            return this.createAgentMessageText(completed.slice(stream.reported.length), item.id, item.phase);
-        }
-        const text = stream ? stream.flush(cwd) : renderAgentMessageText(item.text, cwd);
-        return this.createAgentMessageText(text, item.id, item.phase);
-    }
-
     private workingDirectory(threadId: string): string {
         return threadId !== this.sessionState.sessionId && this.subagents instanceof StandardSubagentEventRouter
             ? this.subagents.workingDirectory(threadId, this.sessionState.cwd) : this.sessionState.cwd;
-    }
-
-    private createAgentMessageText(
-        text: string, itemId: string, phase: string | null | undefined, replace = false,
-    ): UpdateSessionEvent | null {
-        if (text.length === 0 && !replace) return null;
-        const meta = createMessagePhaseMeta(phase, this.sessionState.clientCapabilities, replace);
-        return createAgentTextMessageChunk(text, itemId, meta);
     }
 
     private async createConfigWarningEvent(event: ConfigWarningNotification): Promise<UpdateSessionEvent> {
@@ -1071,7 +1029,7 @@ export class CodexEventHandler {
             case "collabAgentToolCall":
                 return this.renderer.render(this.subagents.legacyCollaborationStarted(event.item));
             case "agentMessage":
-                this.rememberAgentMessagePhase(event.item, event.threadId);
+                this.streamsFor(event.threadId).messages.start(event.item);
                 return null;
             case "contextCompaction":
                 return this.supportsCompaction
@@ -1129,7 +1087,9 @@ export class CodexEventHandler {
             case "collabAgentToolCall":
                 return this.renderer.render(this.subagents.legacyCollaborationCompleted(event.item));
             case "agentMessage":
-                return this.flushAgentMessageText(event.item, event.threadId);
+                return this.streamsFor(event.threadId).messages.complete(
+                    event.item, this.workingDirectory(event.threadId), this.sessionState.clientCapabilities,
+                );
             case "plan":
                 return await this.createCompletedPlanEvent(event.item);
             case "contextCompaction":
@@ -1157,14 +1117,10 @@ export class CodexEventHandler {
             ? this.subagents.itemStreams(threadId) ?? this.itemStreams : this.itemStreams;
     }
 
-    private rememberAgentMessagePhase(item: ThreadItem & { type: "agentMessage" }, threadId: string): void {
-        this.streamsFor(threadId).agentMessagePhases.set(item.id, item.phase);
-    }
-
     private createCompletedReasoningEvent(
         item: ThreadItem & { type: "reasoning" },
     ): UpdateSessionEvent | null {
-        const parts = this.sessionState.clientCapabilities.assistantItems || item.summary.length > 0 ? item.summary : item.content;
+        const parts = reasoningParts(item, this.sessionState.clientCapabilities);
         const text = parts.filter(part => part.length > 0).join("\n\n");
         if (text.length === 0) {
             return null;

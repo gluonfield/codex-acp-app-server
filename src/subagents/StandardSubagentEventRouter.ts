@@ -943,7 +943,7 @@ export class StandardSubagentEventRouter implements SubagentEventRouter {
         if (!completed && (this.completedItems.get(threadId)?.has(item.id) || (turnId !== undefined && child.endedTurns.has(turnId)))) return false;
         child.toolCalls.restore(item, completed, turnId);
         if (item.type === "commandExecution") child.streams.commands.restore(item);
-        if (item.type === "agentMessage") child.streams.agentMessagePhases.set(item.id, item.phase);
+        if (!completed && item.type === "agentMessage") child.streams.messages.start(item);
         const items = this.replayedItems.get(threadId) ?? new Map<string, boolean>();
         items.set(item.id, completed);
         this.replayedItems.set(threadId, items);

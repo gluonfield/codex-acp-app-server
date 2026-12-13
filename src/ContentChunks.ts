@@ -1,15 +1,18 @@
 import type {ContentBlock} from "@agentclientprotocol/sdk/unstable";
 import type {UpdateSessionEvent} from "./ACPSessionConnection";
 import {AIR_MESSAGE_PHASE_KEY, airOnlyMeta} from "./AirExtension";
+import {ASSISTANT_META, type ClientCapabilities} from "./tool-calls/ClientCapabilities";
 
 type AcpMeta = Record<string, unknown>;
 
-/** The Codex phase of an agent message. Only AIR gets it, in `_meta.jetbrains.air.phase`. */
-export function createMessagePhaseMeta(phase: string | null | undefined, airClient: boolean): AcpMeta | undefined {
-    if (!phase) {
-        return undefined;
+export function createMessagePhaseMeta(
+    phase: string | null | undefined, capabilities: ClientCapabilities, replace = false,
+): AcpMeta | undefined {
+    if (!phase && !replace) return undefined;
+    if (capabilities.assistantItems) {
+        return {[ASSISTANT_META]: {...(phase ? {phase} : {}), ...(replace ? {replace} : {})}};
     }
-    return airOnlyMeta(airClient, AIR_MESSAGE_PHASE_KEY, phase);
+    return airOnlyMeta(capabilities.airClient, AIR_MESSAGE_PHASE_KEY, phase);
 }
 
 export function createUserMessageChunk(content: ContentBlock, messageId?: string, meta?: AcpMeta): UpdateSessionEvent {

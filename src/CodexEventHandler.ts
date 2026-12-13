@@ -785,6 +785,7 @@ export class CodexEventHandler {
                 return this.createReasoningDeltaEvent(notification.params);
             case "item/reasoning/textDelta":
                 this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
+                if (this.sessionState.clientCapabilities.assistantItems) return null;
                 return this.createReasoningDeltaEvent(notification.params);
             case "item/reasoning/summaryPartAdded":
                 this.completeRetryIncidentOnTurnProgress(notification.params.threadId);
@@ -906,7 +907,8 @@ export class CodexEventHandler {
             streams.agentMessageTexts.set(event.itemId, stream);
         }
         const text = stream.push(event.delta, this.workingDirectory(event.threadId));
-        return this.createAgentMessageText(text, event.itemId, event.threadId);
+        if (this.sessionState.clientCapabilities.assistantItems) stream.reported += text;
+        return this.createAgentMessageText(text, event.itemId, streams.agentMessagePhases.get(event.itemId));
     }
 
     /**
@@ -918,8 +920,17 @@ export class CodexEventHandler {
         const stream = streams.agentMessageTexts.get(item.id);
         streams.agentMessageTexts.delete(item.id);
         const cwd = this.workingDirectory(threadId);
+        const phase = streams.agentMessagePhases.get(item.id) ?? null;
+        streams.agentMessagePhases.delete(item.id);
+        if (stream?.reported) {
+            const completed = item.text ? renderAgentMessageText(item.text, cwd) : stream.reported + stream.flush(cwd);
+            if (item.phase !== phase || !completed.startsWith(stream.reported)) {
+                return this.createAgentMessageText(completed, item.id, item.phase, true);
+            }
+            return this.createAgentMessageText(completed.slice(stream.reported.length), item.id, item.phase);
+        }
         const text = stream ? stream.flush(cwd) : renderAgentMessageText(item.text, cwd);
-        return this.createAgentMessageText(text, item.id, threadId);
+        return this.createAgentMessageText(text, item.id, item.phase);
     }
 
     private workingDirectory(threadId: string): string {
@@ -927,10 +938,11 @@ export class CodexEventHandler {
             ? this.subagents.workingDirectory(threadId, this.sessionState.cwd) : this.sessionState.cwd;
     }
 
-    private createAgentMessageText(text: string, itemId: string, threadId: string): UpdateSessionEvent | null {
-        if (text.length === 0) return null;
-        const phase = this.streamsFor(threadId).agentMessagePhases.get(itemId) ?? null;
-        const meta = createMessagePhaseMeta(phase, this.sessionState.clientCapabilities.airClient);
+    private createAgentMessageText(
+        text: string, itemId: string, phase: string | null | undefined, replace = false,
+    ): UpdateSessionEvent | null {
+        if (text.length === 0 && !replace) return null;
+        const meta = createMessagePhaseMeta(phase, this.sessionState.clientCapabilities, replace);
         return createAgentTextMessageChunk(text, itemId, meta);
     }
 
@@ -1117,7 +1129,6 @@ export class CodexEventHandler {
             case "collabAgentToolCall":
                 return this.renderer.render(this.subagents.legacyCollaborationCompleted(event.item));
             case "agentMessage":
-                this.rememberAgentMessagePhase(event.item, event.threadId);
                 return this.flushAgentMessageText(event.item, event.threadId);
             case "plan":
                 return await this.createCompletedPlanEvent(event.item);
@@ -1153,7 +1164,7 @@ export class CodexEventHandler {
     private createCompletedReasoningEvent(
         item: ThreadItem & { type: "reasoning" },
     ): UpdateSessionEvent | null {
-        const parts = item.summary.length > 0 ? item.summary : item.content;
+        const parts = this.sessionState.clientCapabilities.assistantItems || item.summary.length > 0 ? item.summary : item.content;
         const text = parts.filter(part => part.length > 0).join("\n\n");
         if (text.length === 0) {
             return null;

@@ -26,8 +26,11 @@ export type AirCapabilities = {
     readonly diffPatch: boolean;
 };
 
+export const ASSISTANT_META = "jaz.dev/assistant";
+
 type ClientCapabilityValues = {
     readonly airClient: boolean;
+    readonly assistantItems: boolean;
     readonly airToolCallContract: boolean;
     readonly terminalOutput: boolean;
     readonly terminalOutputDelta: boolean;
@@ -47,6 +50,7 @@ type ClientCapabilityValues = {
 export class ClientCapabilities {
     static readonly DEFAULT = new ClientCapabilities({
         airClient: false,
+        assistantItems: false,
         airToolCallContract: false,
         terminalOutput: false,
         terminalOutputDelta: false,
@@ -58,6 +62,7 @@ export class ClientCapabilities {
 
     /** The client declares `_meta.jetbrains.air`. */
     readonly airClient: boolean;
+    readonly assistantItems: boolean;
     /** The client gets the tool call reports of the AIR tool call contract. Only AIR on ACP v1 does. */
     readonly airToolCallContract: boolean;
     /** The client declares `_meta.terminal_output`, the Zed convention for command output chunks. */
@@ -73,6 +78,7 @@ export class ClientCapabilities {
 
     private constructor(values: ClientCapabilityValues) {
         this.airClient = values.airClient;
+        this.assistantItems = values.assistantItems;
         this.airToolCallContract = values.airToolCallContract;
         this.terminalOutput = values.terminalOutput;
         this.terminalOutputDelta = values.terminalOutputDelta;
@@ -87,6 +93,7 @@ export class ClientCapabilities {
         const diffPatch = clientSupportsAirCapability(capabilities, AIR_DIFF_PATCH_KEY);
         return new ClientCapabilities({
             airClient,
+            assistantItems: capabilities?._meta?.[ASSISTANT_META] === true,
             airToolCallContract: airClient,
             terminalOutput: capabilities?._meta?.["terminal_output"] === true,
             terminalOutputDelta: capabilities?._meta?.["terminal_output_delta"] === true,
@@ -112,6 +119,7 @@ export class ClientCapabilities {
     static fromV2(capabilities: acp.ClientCapabilities | null | undefined): ClientCapabilities {
         return new ClientCapabilities({
             airClient: isAirClient(capabilities),
+            assistantItems: capabilities?._meta?.[ASSISTANT_META] === true,
             airToolCallContract: false,
             terminalOutput: true,
             terminalOutputDelta: false,

@@ -115,7 +115,7 @@ function sse(events: SseEvent[]): string {
     return events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 }
 
-function wrap(id: string, events: SseEvent[]): string {
+export function wrapResponse(id: string, events: SseEvent[]): string {
     return sse([
         {type: "response.created", response: {id}},
         ...events,
@@ -138,7 +138,7 @@ function nextId(): string {
 export function textResponse(...chunks: string[]): string {
     const itemId = `msg_${nextId()}`;
     const text = chunks.join("");
-    return wrap(nextId(), [
+    return wrapResponse(nextId(), [
         {type: "response.output_item.added", output_index: 0, item: {type: "message", role: "assistant", id: itemId, content: []}},
         ...chunks.map((delta) => ({type: "response.output_text.delta", item_id: itemId, output_index: 0, content_index: 0, delta})),
         {type: "response.output_item.done", output_index: 0, item: {type: "message", role: "assistant", id: itemId, content: [{type: "output_text", text}]}},
@@ -152,7 +152,7 @@ export function execCommandResponse(callId: string, args: object): string {
 
 /** The model calls a named function, optionally within a tool namespace. */
 export function functionCallResponse(callId: string, name: string, args: object, namespace?: string, encryptedArgs?: string[]): string {
-    return wrap(nextId(), [
+    return wrapResponse(nextId(), [
         {type: "response.output_item.done", output_index: 0, item: {type: "function_call", id: `fc_${callId}`, call_id: callId, name,
             ...(namespace ? {namespace} : {}), ...(encryptedArgs ? {encrypted_function_args: encryptedArgs} : {}), arguments: JSON.stringify(args)}},
     ]);
@@ -160,7 +160,7 @@ export function functionCallResponse(callId: string, name: string, args: object,
 
 /** The model calls the `apply_patch` tool with a patch in Codex's `*** Begin Patch` format. */
 export function applyPatchResponse(callId: string, patch: string): string {
-    return wrap(nextId(), [
+    return wrapResponse(nextId(), [
         {type: "response.output_item.done", output_index: 0, item: {type: "custom_tool_call", id: `ctc_${callId}`, call_id: callId, name: "apply_patch", input: patch}},
     ]);
 }

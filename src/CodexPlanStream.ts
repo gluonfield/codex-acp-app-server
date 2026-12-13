@@ -59,7 +59,7 @@ export class CodexPlanStream {
             // A client that is not AIR gets the whole plan once, when the plan item completes.
             if (!this.capabilities.airClient) return null;
             this.reportedText.set(itemId, text);
-            return planMessageChunk(delta, itemId, true);
+            return planMessageChunk(delta, itemId, this.capabilities);
         }
         this.pendingItemIds.add(itemId);
         this.schedule();
@@ -110,10 +110,10 @@ export class CodexPlanStream {
     private remainingMessageText(itemId: string, text: string): UpdateSessionEvent | null {
         const reported = this.reportedText.get(itemId) ?? "";
         this.reportedText.delete(itemId);
-        if (reported.length === 0) return planMessageChunk(text, itemId, this.capabilities.airClient);
+        if (reported.length === 0) return planMessageChunk(text, itemId, this.capabilities);
         if (text.startsWith(reported)) {
             const rest = text.slice(reported.length);
-            return rest.length > 0 ? planMessageChunk(rest, itemId, this.capabilities.airClient) : null;
+            return rest.length > 0 ? planMessageChunk(rest, itemId, this.capabilities) : null;
         }
         // A message chunk cannot be replaced, so the streamed text stays.
         logger.log("The completed plan differs from the streamed plan text", {itemId});
@@ -162,6 +162,6 @@ export class CodexPlanStream {
     }
 }
 
-function planMessageChunk(text: string, itemId: string, airClient: boolean): UpdateSessionEvent {
-    return createAgentTextMessageChunk(text, itemId, createMessagePhaseMeta("final_answer", airClient));
+function planMessageChunk(text: string, itemId: string, capabilities: ClientCapabilities): UpdateSessionEvent {
+    return createAgentTextMessageChunk(text, itemId, createMessagePhaseMeta("final_answer", capabilities));
 }

@@ -5176,7 +5176,7 @@ export class CodexAcpServer {
                 const text = renderAgentMessageText(item.text, sessionState.cwd);
                 // A message that was only a heartbeat block has nothing to show.
                 if (text.length === 0) return [];
-                const meta = createMessagePhaseMeta(item.phase, sessionState.clientCapabilities.airClient);
+                const meta = createMessagePhaseMeta(item.phase, sessionState.clientCapabilities);
                 return [{
                     sessionUpdate: "agent_message_chunk",
                     messageId: item.id,
@@ -5254,7 +5254,7 @@ export class CodexAcpServer {
     private createReasoningUpdates(
         item: ThreadItem & { type: "reasoning" },
     ): UpdateSessionEvent[] {
-        const parts = item.summary.length > 0 ? item.summary : item.content;
+        const parts = this.capabilities.assistantItems || item.summary.length > 0 ? item.summary : item.content;
         return parts.map((text) => createAgentTextThoughtChunk(text, item.id));
     }
 
@@ -5287,7 +5287,7 @@ export class CodexAcpServer {
         return createAgentTextMessageChunk(
             item.text,
             item.id,
-            createMessagePhaseMeta("final_answer", this.capabilities.airClient),
+            createMessagePhaseMeta("final_answer", this.capabilities),
         );
     }
 

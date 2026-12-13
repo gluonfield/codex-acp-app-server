@@ -15,7 +15,7 @@ import {
     spawnAgent,
     stopAll,
 } from "./integration-fixture";
-import {type MockResponsesServer, startMockResponsesServer, textResponse} from "./mock-responses-server";
+import {type MockResponsesServer, startMockResponsesServer, textResponse, wrapResponse} from "./mock-responses-server";
 
 describeIntegration("integration: text reply", () => {
     let mock: MockResponsesServer;
@@ -28,7 +28,7 @@ describeIntegration("integration: text reply", () => {
         // Spawn the agent: the codex-acp process, which starts `codex app-server` itself.
         agent = await spawnAgent();
         // Connect over ACP and log in through `gateway` with the mock's address.
-        await connectAndLogin(agent, mock.baseUrl);
+        await connectAndLogin(agent, mock.baseUrl, {"jaz.dev/assistant": true});
         const cwd = agent.workspaceDir;
         // Setup trusts the selected workspace even when it has no saved project trust entry.
         await mkdir(path.join(cwd, ".codex"), {recursive: true});
@@ -86,6 +86,29 @@ describeIntegration("integration: text reply", () => {
         const resumed = await agent.connection.request("session/resume", {cwd, sessionId, mcpServers: []});
         expect(preview.configOptions).toContainEqual(expect.objectContaining({id: "collaboration_mode", currentValue: "plan"}));
         expect(preview.configOptions).toEqual(resumed.configOptions);
+    });
+
+    it("retains separate message IDs and phases from the native app server", async () => {
+        const items = [
+            {id: "finding", phase: "partial_answer", text: "Three invoices are overdue."},
+            {id: "answer", phase: "final_answer", text: "Report ready."},
+        ];
+        mock.enqueue(wrapResponse("response", items.flatMap(({id, phase, text}, index) => {
+            const item = {type: "message", role: "assistant", id, phase};
+            return [
+                {type: "response.output_item.added", output_index: index, item: {...item, content: []}},
+                {type: "response.output_text.delta", item_id: id, output_index: index, content_index: 0, delta: text},
+                {type: "response.output_item.done", output_index: index, item: {...item, content: [{type: "output_text", text}]}},
+            ];
+        })));
+        const result = await sendPrompt(agent, sessionId, "Report the count.");
+        expect(result.stopReason).toBe("end_turn");
+        const messages = agent.readSessionUpdates(sessionId).filter(update => update.sessionUpdate === "agent_message_chunk");
+        expect(messages).toMatchObject(items.map(({phase, text}) => ({
+            content: {type: "text", text}, _meta: {"jaz.dev/assistant": {phase}}, messageId: expect.any(String),
+        })));
+        expect(messages[0]?.messageId).not.toEqual(messages[1]?.messageId);
+        expectNoUnscriptedModelRequests(mock);
     });
 
     it("falls back when saved settings disappear and recovers when the rollout returns", async () => {

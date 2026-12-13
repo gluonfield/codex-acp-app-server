@@ -30,13 +30,14 @@ export async function spawnAgent(mode: AgentMode = AgentMode.ReadOnly): Promise<
 }
 
 /** ACP `initialize` + `authenticate` over the agent's stdin/stdout; `gateway` points Codex's model calls at the mock. */
-export async function connectAndLogin(agent: SpawnedAgentFixture, mockBaseUrl: string): Promise<void> {
+export async function connectAndLogin(agent: SpawnedAgentFixture, mockBaseUrl: string, meta?: Record<string, unknown>): Promise<void> {
     await agent.connection.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
         clientCapabilities: {
             fs: {readTextFile: true, writeTextFile: true},
             terminal: true,
             auth: {_meta: {gateway: true}},
+            ...(meta ? {_meta: meta} : {}),
         },
         clientInfo: {name: "vitest", version: "1.0.0"},
     });

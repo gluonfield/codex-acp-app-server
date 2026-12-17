@@ -43,8 +43,8 @@ import {
     type SessionIndexListOptions,
     type SessionRenameRequest,
 } from "./SessionIndex";
-import {deleteThread, sessionIndexRequestError, setThreadArchived} from "./SessionIndexMutations";
-import {SessionIndexTitles} from "./SessionIndexTitles";
+import {deleteThread, renameRequestError, sessionIndexRequestError, setThreadArchived} from "./SessionIndexMutations";
+import {normalizeSessionTitle} from "./SessionTitle";
 import {canonicalCwds, CodexWorktreeMarks, isUncPath, linkedWorktreeCwds} from "./SessionIndexWorktrees";
 import {SessionForkOrigins} from "./SessionForkOrigins";
 import {SessionListSubscriptions, type SessionListSubscriptionTimings, type ThreadEntry} from "./SessionListSubscriptions";
@@ -76,7 +76,6 @@ export class SessionIndexService {
     private transcriptTextEnabled = false;
     private readonly activity: SessionIndexActivity;
     private readonly writes = new SessionWriteQueue();
-    private readonly titles: SessionIndexTitles;
     private readonly subscriptions: SessionListSubscriptions;
     private readonly forkOrigins: SessionForkOrigins;
     /** The app-server clients whose notifications reach the session index, each once. */
@@ -89,7 +88,6 @@ export class SessionIndexService {
 
     constructor(private readonly host: SessionIndexHost, subscriptionTimings?: SessionListSubscriptionTimings) {
         this.activity = new SessionIndexActivity(threadId => host.session(threadId) !== undefined);
-        this.titles = new SessionIndexTitles(host, this.writes);
         const reader = () => {
             const appServer = host.client().appServerClient;
             return appServer.connectionLoss.lost ? null : appServer;
@@ -250,10 +248,32 @@ export class SessionIndexService {
         return {};
     }
 
-    /** Standard title requests share persistence, normalization and automatic-title suppression with AIR. */
-    async setTitle({sessionId, title}: acp.SetSessionTitleRequest): Promise<acp.SetSessionTitleResponse> {
+    async setTitle({sessionId, title: requestedTitle}: acp.SetSessionTitleRequest): Promise<acp.SetSessionTitleResponse> {
+        const title = normalizeSessionTitle(requestedTitle);
+        if (title === null) {
+            throw RequestError.invalidParams({sessionId}, "title must be a non-empty string");
+        }
         await this.host.ensureAppServer();
-        return {title: await this.titles.rename(sessionId, title)};
+        return this.writes.run(sessionId, async () => {
+            try {
+                await this.host.runWithProcessCheck(() => this.host.client().renameSession(sessionId, title));
+            } catch (err) {
+                const client = this.host.client();
+                throw await renameRequestError(client.appServerClient, sessionId, err, client.getHomePath());
+            }
+            const session = this.host.session(sessionId);
+            if (session) {
+                session.sessionTitle = title;
+                session.sessionTitleSource = "explicit";
+                session.sessionIndexExplicitTitle = title;
+                // Codex only sends thread notifications after the first prompt on this connection.
+                await new ACPSessionConnection(this.host.connection(), sessionId).update({
+                    sessionUpdate: "session_info_update",
+                    title,
+                });
+            }
+            return {title};
+        });
     }
 
     /**
@@ -271,7 +291,6 @@ export class SessionIndexService {
         // An open of the session that starts meanwhile would load the thread that Codex archives.
         if (archived) this.host.beginSessionCloseFence(sessionId);
         try {
-            // Outside the write queue: the turn that the close ends may still write its title.
             if (archived && open) await this.host.closeSession(sessionId);
             await this.writes.run(sessionId, async () => {
                 let outcome;
@@ -315,7 +334,6 @@ export class SessionIndexService {
                 throw sessionNotFoundRequestError(sessionId);
             }
             this.activity.forget(sessionId);
-            this.titles.forget(sessionId);
             this.rowsWithState.delete(sessionId);
         });
     }

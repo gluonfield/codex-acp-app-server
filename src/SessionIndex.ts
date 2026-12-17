@@ -538,7 +538,7 @@ export class SessionIndexActivity {
 
     /**
      * @param isSession true for a thread that is a session of this connection. Only those are recorded: the
-     *   ephemeral threads of the title generation and other helper threads never show in the list.
+     *   ephemeral helper threads never show in the list.
      */
     constructor(private readonly isSession: (threadId: string) => boolean = () => true) {}
 

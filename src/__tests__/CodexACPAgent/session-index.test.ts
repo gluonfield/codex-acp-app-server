@@ -943,7 +943,7 @@ describe("_session/rename", () => {
         expect(threadSetName).not.toHaveBeenCalled();
     });
 
-    it("sends the title of a loaded session and stops its automatic title", async () => {
+    it("publishes the saved title of a loaded session", async () => {
         const {fixture, agent, appServer} = await createAgent("sessionIndex");
         await openLocalSession(fixture, threadId);
         vi.spyOn(appServer, "threadSetName").mockResolvedValue({});

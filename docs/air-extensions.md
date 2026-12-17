@@ -1258,14 +1258,9 @@ A thread that is not loaded here has no `state`. A change of `state` is a row ch
 | `session/delete` | `{sessionId}` | `thread/delete`. A loaded session closes first. |
 
 - Each request answers `{}` and works for a thread that is not loaded.
-- The writes of one session run one after another: rename, archive, unarchive, delete and the automatic title.
-- `title` is collapsed to one line and cut to 256 characters with an ellipsis. A blank title fails with `-32602`.
-  A renamed session that is loaded gets `session_info_update {title}` and never gets an automatic title afterwards.
-  A rename waits until an automatic title that Codex is writing has completed, so the explicit title is the last
-  one. This holds across `session/close` and reload too, and a late `thread/name/updated` that carries exactly the
-  automatic title does not replace the explicit one on the client. A later rename of the thread from elsewhere, as
-  in the Codex TUI, is shown. A rename that fails leaves automatic titles on, also for a title that was generated
-  while the rename ran.
+- Rename, archive, unarchive and delete run in order for each session.
+- Titles are collapsed to one line and limited to 256 characters including the ellipsis. A blank title fails with `-32602`.
+  A loaded session receives `session_info_update {title}` after a successful rename. Later changes from the Codex TUI are shown too.
 - Codex does not rename an archived thread. The rename then fails with `-32600` and `data.reason: "archived"`,
   and does not unarchive the thread.
 - Archiving a session stops it, as `thread/archive` unloads a loaded thread. Unarchive loads nothing.

@@ -398,7 +398,14 @@ describe('ACP server test', { timeout: 40_000 }, () => {
             model: "gpt-5",
             modelProvider: "openai",
             reasoningEffort: null,
-        } as Awaited<ReturnType<typeof codexAppServerClient.threadStart>>);
+            serviceTier: null,
+            disabledPluginIds: [],
+            cwd: "/workspace",
+            instructionSources: [],
+            approvalPolicy: "on-request",
+            approvalsReviewer: "user",
+            sandbox: {type: "readOnly", networkAccess: false},
+        });
         vi.spyOn(codexAppServerClient, "listModels").mockResolvedValue({
             data: [],
             nextCursor: null,

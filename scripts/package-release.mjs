@@ -1,5 +1,5 @@
 import {execFileSync} from "node:child_process";
-import {chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
+import {chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {basename, join, resolve} from "node:path";
 import packageJson from "../package.json" with {type: "json"};
 
@@ -9,6 +9,10 @@ if (!platform || !triple || !adapterPath) {
 }
 
 const runtime = resolve(`node_modules/@openai/codex-${platform}/vendor/${triple}`);
+const bundled = JSON.parse(readFileSync(join(runtime, "codex-package.json"), "utf8"));
+if (bundled.version !== packageJson.dependencies["@openai/codex"] || bundled.target !== triple) {
+    throw new Error(`Unexpected Codex runtime ${bundled.version} for ${bundled.target} in ${runtime}`);
+}
 const adapter = resolve(adapterPath);
 const output = resolve(outputDir);
 mkdirSync(output, {recursive: true});
@@ -33,7 +37,7 @@ try {
         adapterName,
         "codex-runtime",
     ], {stdio: "inherit"});
-    console.log(`${basename(archive)} contains Codex ${packageJson.dependencies["@openai/codex"]}`);
+    console.log(`${basename(archive)} contains Codex ${bundled.version}`);
 } finally {
     rmSync(staging, {recursive: true, force: true});
 }

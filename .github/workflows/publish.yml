@@ -109,7 +109,7 @@ jobs:
       - run: npm ci
       - name: Compile adapter
         run: >-
-          bun build src/index.ts --minify --sourcemap --compile
+          npm run bundle --
           --target=${{ matrix.bun-target }}
           --outfile=${{ matrix.executable }}
       - name: Sign and verify macOS adapter

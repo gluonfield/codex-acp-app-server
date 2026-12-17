@@ -288,7 +288,6 @@ import {
 } from "./AirExtension";
 import type {SessionOptionMetadata} from "./SessionMetadata";
 import {SessionIndexService} from "./SessionIndexService";
-import type {SessionIndexTitleState} from "./SessionIndexTitles";
 import {ASYNC_TASK_STOP_METHOD} from "./async-tasks/AsyncTaskExtension";
 import {CodexBackgroundTasks} from "./async-tasks/CodexBackgroundTasks";
 import {clientSupportsCompaction, CodexSessionCompactions, createCompactionUpdate} from "./CodexSessionCompactions";
@@ -349,7 +348,7 @@ type HistoryReplayState = {
     storage?: SessionReadStorageObservation;
 };
 
-export interface SessionState extends SessionIndexTitleState, SessionOptionState {
+export interface SessionState extends SessionOptionState {
     sessionId: string,
     instructions?: SessionInstructions;
     /** The active turn: its completion, errors and stop reason are matched against this id. */
@@ -394,6 +393,7 @@ export interface SessionState extends SessionIndexTitleState, SessionOptionState
     currentGoal?: ThreadGoalSnapshot | null;
     goalRevision: number;
     sessionTitle: string | null;
+    sessionIndexExplicitTitle?: string;
     sessionTitleSource: "unset" | "fallback" | "explicit" | "unknown";
     sessionFailure?: SessionFailure;
     /** Predicts the follow-up prompt of a finished turn; set for AIR clients only. */

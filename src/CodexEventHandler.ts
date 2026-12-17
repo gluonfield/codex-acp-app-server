@@ -71,7 +71,6 @@ import type {SubagentState} from "./subagents/AcpSubagents";
 import {updateRateLimits} from "./RateLimitsMap";
 import {AGENT_FILE_CHANGE_REPORT_MAX_DIFF_BYTES} from "./AgentFileChangeReport";
 import {createSessionNotice} from "./SessionNotice";
-import {isStaleAutomaticTitleEcho} from "./SessionIndexTitles";
 import {readableServiceErrorMessage, userFacingFailureMessage} from "./ServiceErrorMessage";
 
 export { stripShellPrefix };
@@ -678,10 +677,9 @@ export class CodexEventHandler {
                 return this.createUsageUpdate(notification.params);
             case "thread/name/updated": {
                 const title = normalizeSessionTitle(notification.params.threadName);
-                const explicitEcho = this.sessionState.sessionIndexExplicitTitle === title;
-                if (isStaleAutomaticTitleEcho(this.sessionState, title) ||
-                    (this.session.protocolVersion === 2 && explicitEcho && this.sessionState.sessionTitle === title)) {
-                    return null;
+                if (this.sessionState.sessionIndexExplicitTitle === title) {
+                    delete this.sessionState.sessionIndexExplicitTitle;
+                    if (this.session.protocolVersion === 2 && this.sessionState.sessionTitle === title) return null;
                 }
                 this.sessionState.sessionTitle = title;
                 this.sessionState.sessionTitleSource = notification.params.threadName == null

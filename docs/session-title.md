@@ -33,14 +33,5 @@ be cleared through this method. Unknown sessions fail with `-32002` and
 externally locked session. Storage and process failures remain errors, not
 successful title changes.
 
-A successful request suppresses the adapter's automatic title writes, including
-generation already in flight. It does not stop later user-initiated renames.
-The existing AIR `_session/rename` extension uses the same implementation and
-keeps its empty result and capability gate.
-
-For a new, unnamed session, the first recorded prompt with nonblank text starts
-title generation in a separate Codex thread. The adapter sends the generated
-title in a `session_info_update` as soon as Codex saves it, even if the main
-turn is still running. If generation or saving fails, the adapter sends the
-normalized prompt text as the fallback title. A prompt that Codex never records
-produces no title.
+The AIR `_session/rename` extension shares the same implementation and keeps its empty result and capability gate.
+An unnamed session uses its first recorded user prompt as a fallback. The adapter makes no extra model request to generate a title. Later changes from the Codex TUI appear in the session.

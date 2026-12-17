@@ -216,7 +216,9 @@
           }
         },
         "cwd": "/workspace",
-        "modelProvider": "openai",
+        "runtimeWorkspaceRoots": [
+          "/workspace"
+        ],
         "threadId": "thread-1"
       }
     }

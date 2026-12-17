@@ -46,7 +46,7 @@ import type {
     PermissionProfileListResponse,
     ReviewStartParams,
     ReviewStartResponse,
-    SkillsExtraRootsSetParams,
+    SelectedCapabilityRoot,
     SkillsListParams,
     SkillsListResponse,
     ThreadGoal,
@@ -719,7 +719,7 @@ export class CodexAppServerClient {
         this.staleTurnIds.set(threadId, threadStaleTurns);
     }
 
-    async threadStart(params: ThreadStartParams): Promise<ExperimentalThreadStartResponse> {
+    async threadStart(params: ExperimentalThreadStartParams): Promise<ExperimentalThreadStartResponse> {
         return await this.sendRequest({ method: "thread/start", params: params });
     }
 
@@ -727,11 +727,11 @@ export class CodexAppServerClient {
         return await this.sendRequest({ method: "thread/name/set", params });
     }
 
-    async threadResume(params: ThreadResumeParams): Promise<ExperimentalThreadResumeResponse> {
+    async threadResume(params: ExperimentalThreadResumeParams): Promise<ExperimentalThreadResumeResponse> {
         return await this.sendRequest({ method: "thread/resume", params: params });
     }
 
-    async threadFork(params: ThreadForkParams): Promise<ExperimentalThreadForkResponse> {
+    async threadFork(params: ThreadForkParams & ExperimentalPermissionParams): Promise<ExperimentalThreadForkResponse> {
         return await this.sendRequest({ method: "thread/fork", params: params });
     }
 
@@ -1088,10 +1088,6 @@ export class CodexAppServerClient {
 
     async listPermissionProfiles(params: PermissionProfileListParams): Promise<PermissionProfileListResponse> {
         return await this.sendRequest({ method: "permissionProfile/list", params });
-    }
-
-    async skillsExtraRootsSet(params: SkillsExtraRootsSetParams): Promise<void> {
-        return await this.sendRequest({ method: "skills/extraRoots/set", params });
     }
 
     async listSkills(params: SkillsListParams): Promise<SkillsListResponse> {
@@ -1516,10 +1512,16 @@ export type ExperimentalTurnContext = {
     additionalContext?: Record<string, AdditionalContextEntry>;
 };
 
-export type ExperimentalTurnStartParams = TurnStartParams & ExperimentalTurnContext & {
+type ExperimentalPermissionParams = {
     permissions?: string | null;
     runtimeWorkspaceRoots?: string[] | null;
 };
+
+export type ExperimentalThreadStartParams = ThreadStartParams & ExperimentalPermissionParams & {
+    selectedCapabilityRoots?: SelectedCapabilityRoot[] | null;
+};
+export type ExperimentalThreadResumeParams = ThreadResumeParams & ExperimentalPermissionParams;
+export type ExperimentalTurnStartParams = TurnStartParams & ExperimentalPermissionParams & ExperimentalTurnContext;
 
 // `thread/sample` is an experimental app-server method missing from the stable generated schema.
 export type ThreadSampleParams = {

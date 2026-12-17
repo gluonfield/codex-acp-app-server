@@ -21,14 +21,10 @@
     }
   ],
   "response": {
-    "stopReason": "end_turn",
-    "usage": null,
-    "_meta": {
-      "usageId": "next-turn",
-      "quota": {
-        "token_count": null,
-        "model_usage": []
-      }
-    }
+    "code": -32603,
+    "data": {
+      "message": "Codex turn failed."
+    },
+    "name": "RequestError"
   }
 }

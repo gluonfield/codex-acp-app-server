@@ -115,8 +115,8 @@ export class CodexTurn {
         await this.codex.waitForSessionNotifications(this.state.sessionId);
     }
 
-    throwIfFailed(): void {
-        const failure = this.events.getFailure();
+    throwIfFailed(turn: TurnCompletedNotification["turn"]): void {
+        const failure = this.events.getTurnFailure(turn);
         if (failure) throw failure;
     }
 

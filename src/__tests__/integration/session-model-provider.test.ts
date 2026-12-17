@@ -3,7 +3,7 @@
 // fails when a Codex update changes the errors so that the adapter no longer recognizes them.
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {afterEach, expect, it} from "vitest";
-import {createSpawnedAgentFixture, type SpawnedAgentFixture} from "../CodexACPAgent/e2e/spawned-agent-fixture";
+import {createSpawnedAgentFixture, DEFAULT_TEST_MODEL_ID, type SpawnedAgentFixture} from "../CodexACPAgent/e2e/spawned-agent-fixture";
 import {describeIntegration, expectNoUnscriptedModelRequests, sendPrompt, stopAll} from "./integration-fixture";
 import {type MockResponsesServer, startMockResponsesServer, textResponse} from "./mock-responses-server";
 
@@ -30,7 +30,14 @@ describeIntegration("integration: session model provider", () => {
                 await connection.request(acp.methods.agent.authenticate, {methodId: "gateway", _meta: {gateway: {baseUrl, headers: {}}}});
             }
         }, {
+            JAZ_CODEX_MODEL_METADATA: JSON.stringify({
+                id: DEFAULT_TEST_MODEL_ID.model,
+                context_window: 128_000,
+                input_modalities: ["text"],
+                reasoning_efforts: [DEFAULT_TEST_MODEL_ID.effort],
+            }),
             CODEX_CONFIG: JSON.stringify({
+                model: DEFAULT_TEST_MODEL_ID.model,
                 model_provider: "mock",
                 model_providers: {mock: {name: "Mock", base_url: baseUrl, wire_api: "responses"}},
             }),

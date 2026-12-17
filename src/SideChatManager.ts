@@ -218,7 +218,7 @@ export class SideChatManager {
             if (completed === null) return this.cancelled(state);
             await turn.drain();
             if (completed.turn.status === "interrupted") return this.cancelled(state);
-            turn.throwIfFailed();
+            turn.throwIfFailed(completed.turn);
             return {
                 stopReason: "end_turn",
                 usage: state.promptTokenUsage.usage === null ? null : toPromptUsage(state.promptTokenUsage.usage),

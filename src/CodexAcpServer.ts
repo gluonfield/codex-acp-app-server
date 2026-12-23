@@ -1,3 +1,4 @@
+import {assertModelInputSupported, formatUriAsLink, inlineMedia} from "./PromptContent";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {RequestError, type SessionId, type SessionModeState} from "@agentclientprotocol/sdk/unstable";
 import {CodexEventHandler, type CompletedPlan, failureWasShownAsMessage, SessionFailureIds} from "./CodexEventHandler";
@@ -1024,6 +1025,7 @@ export class CodexAcpServer {
                 loadSession: true,
                 promptCapabilities: {
                     embeddedContext: true,
+                    audio: true,
                     image: true
                 },
                 sessionCapabilities,
@@ -1070,6 +1072,7 @@ export class CodexAcpServer {
                 session: {
                     prompt: {
                         embeddedContext: {},
+                        audio: {},
                         image: {},
                     },
                     mcp: {
@@ -4033,9 +4036,9 @@ export class CodexAcpServer {
         insertion?: V2SteeringPrompt,
     ): Promise<SteeringResult | null> {
         assertPromptContentSupported(params);
-        logger.log("Steering session requested", {sessionId: params.sessionId, prompt: params.prompt});
+        logger.log("Steering session requested", {sessionId: params.sessionId, blockTypes: params.prompt.map(block => block.type)});
         const sessionState = this.getSessionState(params.sessionId);
-        this.assertSteerInputSupported(params, sessionState);
+        assertModelInputSupported(params.prompt, sessionState.supportedInputModalities);
         const activePrompt = this.activePrompts.get(params.sessionId);
         const mustWait = activePrompt !== undefined && (activePrompt.cancelRequested
             || activePrompt.inputKind.kind === "codexTurnCommand"
@@ -4051,18 +4054,6 @@ export class CodexAcpServer {
         }
         return params._meta?.steering?.idleBehavior === "promptRequired"
             ? {outcome: "promptRequired", reason: "noRunningTurn"} : null;
-    }
-
-    /**
-     * Rejects a steering prompt whose content the active model cannot accept
-     * (currently: image blocks on a text-only model).
-     */
-    private assertSteerInputSupported(params: SessionSteerRequest, sessionState: SessionState): void {
-        const hasImage = params.prompt.some(block => block.type === "image");
-        if (hasImage && sessionState.supportedInputModalities !== null
-            && !sessionState.supportedInputModalities.includes("image")) {
-            throw RequestError.invalidRequest("The current model does not support image input");
-        }
     }
 
     /**
@@ -5288,9 +5279,8 @@ export class CodexAcpServer {
             case "image":
             case "audio": {
                 if ("fileId" in input) return [{type: "text", text: `${input.type}:${input.fileId}`}];
-                const image = input.type === "image" && /^data:(image\/[\w.+-]+);base64,/i.exec(input.url);
-                if (image) return [{type: "image", mimeType: image[1]!, data: input.url.slice(image[0].length)}];
-                return [{type: "text", text: this.formatUriAsLink(input.type, input.url)}];
+                return [inlineMedia(input.type, input.url)
+                    ?? {type: "text", text: formatUriAsLink(input.type, input.url)}];
             }
             case "localImage":
             case "localAudio":
@@ -5300,23 +5290,11 @@ export class CodexAcpServer {
                 const name = input.type === "mention" && input.name.trim().length > 0 ? input.name : fileName;
                 return uri !== null
                     ? [{type: "resource_link", name, uri}]
-                    : [{type: "text", text: this.formatUriAsLink(name, input.path)}];
+                    : [{type: "text", text: formatUriAsLink(name, input.path)}];
             }
             case "skill":
                 return [{ type: "text", text: `skill:${input.name} (${input.path})` }];
         }
-    }
-
-    private formatUriAsLink(name: string | null, uri: string): string {
-        if (name && name.length > 0) {
-            return `[@${name}](${uri})`;
-        }
-        if (uri.startsWith("file://")) {
-            const path = uri.replace("file://", "");
-            const fileName = path.split("/").pop() ?? path;
-            return `[@${fileName}](${uri})`;
-        }
-        return uri;
     }
 
     getSessionState(sessionId: string): SessionState {
@@ -5969,7 +5947,7 @@ export class CodexAcpServer {
         }
         logger.log("Prompt received", {
             sessionId: params.sessionId,
-            prompt: params.prompt,
+            blockTypes: params.prompt.map(block => block.type),
         });
         const sessionState = this.getSessionState(params.sessionId);
         if (this.sessionIsClosing(params.sessionId)) {
@@ -6276,11 +6254,7 @@ export class CodexAcpServer {
                 });
             }
 
-            if (sessionState.supportedInputModalities !== null
-                && !sessionState.supportedInputModalities.includes("image")
-                && effectiveParams.prompt.some(b => b.type === "image")) {
-                throw RequestError.invalidRequest("The current model does not support image input");
-            }
+            assertModelInputSupported(effectiveParams.prompt, sessionState.supportedInputModalities);
             const agentMode = sessionState.restoredPermissions ? null : sessionState.agentMode;
             const serviceTier = resolveServiceTier(sessionState.speedTier, sessionState.currentModelSpeedTiers);
             sessionState.lastTokenUsage = null;

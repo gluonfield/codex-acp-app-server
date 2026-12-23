@@ -61,6 +61,7 @@ describe('CodexACPAgent - initialize', () => {
                 loadSession: true,
                 promptCapabilities: {
                     embeddedContext: true,
+                    audio: true,
                     image: true
                 },
                 sessionCapabilities: {

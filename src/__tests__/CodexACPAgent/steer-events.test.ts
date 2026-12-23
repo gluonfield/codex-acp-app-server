@@ -80,7 +80,7 @@ describe('_session/steering', () => {
     });
 
     it('keeps application context and quoted text outside native user input on start and steer', async () => {
-        const {mockFixture, sessionState, turnCompleted} = startActiveTurn();
+        const {mockFixture, sessionState, turnCompleted} = startActiveTurn({supportedInputModalities: ["text", "audio"]});
         const native = mockFixture.getCodexAppServerClient();
         const turnSteerSpy = vi.spyOn(native, "turnSteer").mockResolvedValue({turnId: "turn-id"});
         const agent = mockFixture.getCodexAcpAgent();
@@ -107,7 +107,7 @@ describe('_session/steering', () => {
 
         await expect(agent.extMethod(SESSION_STEERING_METHOD, {
             sessionId: "session-id",
-            prompt: [{type: "text", text: "$fixture-review"}],
+            prompt: [{type: "text", text: "$fixture-review"}, {type: "audio", mimeType: "audio/ogg", data: "T2dnUw=="}],
             _meta: {[TURN_CONTEXT_META]: {untrusted: quoted}},
         })).resolves.toEqual({outcome: "injected"});
 
@@ -116,7 +116,7 @@ describe('_session/steering', () => {
         expect(turnSteerSpy).toHaveBeenCalledWith({
             threadId: "session-id",
             expectedTurnId: "turn-id",
-            input: [{type: "text", text: "$fixture-review", text_elements: []}],
+            input: [{type: "text", text: "$fixture-review", text_elements: []}, {type: "audio", url: "data:audio/ogg;base64,T2dnUw=="}],
             additionalContext: {"jaz.untrusted": {kind: "untrusted", value: quoted}},
             clientUserMessageId: expect.any(String),
         });

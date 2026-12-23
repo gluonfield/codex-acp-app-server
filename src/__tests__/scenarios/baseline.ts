@@ -290,7 +290,11 @@ export function withoutForkAdditions(messages: RecordedMessage[]): RecordedMessa
             if (Object.keys(meta).length === 0) delete owner["_meta"];
         }
         const meta = params["_meta"] as Json | undefined;
-        if (message.method === "initialize") delete (meta?.["steering"] as Json | undefined)?.["waitForCompletion"];
+        if (message.method === "initialize") {
+            delete (meta?.["steering"] as Json | undefined)?.["waitForCompletion"];
+            const capabilities = params["agentCapabilities"] as Json | undefined;
+            delete (capabilities?.["promptCapabilities"] as Json | undefined)?.["audio"];
+        }
         if (message.method === "session/prompt" && meta !== undefined) {
             delete meta["usageId"];
             if (Object.keys(meta).length === 0) delete params["_meta"];

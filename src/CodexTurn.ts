@@ -1,3 +1,4 @@
+import {assertModelInputSupported} from "./PromptContent";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {randomUUID} from "node:crypto";
 import {ACPSessionConnection, type AcpClientConnection} from "./ACPSessionConnection";
@@ -80,11 +81,7 @@ export class CodexTurn {
         onTurnStarted: (turnId: string) => void,
         shouldCancel: () => boolean,
     ): Promise<TurnCompletedNotification | null> {
-        if (this.state.supportedInputModalities !== null
-            && !this.state.supportedInputModalities.includes("image")
-            && request.prompt.some(block => block.type === "image")) {
-            throw acp.RequestError.invalidRequest("The current model does not support image input");
-        }
+        assertModelInputSupported(request.prompt, this.state.supportedInputModalities);
         const model = ModelId.fromString(this.state.currentModelId);
         const lacksReasoning = this.state.supportedReasoningEfforts.length > 0
             && this.state.supportedReasoningEfforts.every(effort => effort.reasoningEffort === "none");

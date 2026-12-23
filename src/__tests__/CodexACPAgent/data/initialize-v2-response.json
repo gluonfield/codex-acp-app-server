@@ -9,6 +9,7 @@
     "session": {
       "prompt": {
         "image": {},
+        "audio": {},
         "embeddedContext": {}
       },
       "mcp": {

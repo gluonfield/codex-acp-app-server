@@ -106,7 +106,7 @@ export interface V2SteeringPrompt {
     signal: AbortSignal;
 }
 
-const SUPPORTED_PROMPT_CONTENT_TYPES = new Set(["text", "image", "resource_link", "resource"]);
+const SUPPORTED_PROMPT_CONTENT_TYPES = new Set(["text", "image", "audio", "resource_link", "resource"]);
 
 export function assertPromptContentSupported(params: {prompt: Array<{type: string}>}): void {
     for (const block of params.prompt) {

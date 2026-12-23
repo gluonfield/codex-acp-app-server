@@ -1,5 +1,6 @@
-import {describe, expect, it} from 'vitest';
-import {connectSession} from './v2-prompt-harness';
+import {describe, expect, it, vi} from 'vitest';
+import {createTestModel} from '../acp-test-utils';
+import {connectSession, itemCompleted, turnStarted, turnCompleted, userMessageItem} from './v2-prompt-harness';
 
 describe.each([1, 2] as const)('ACP v%s prompt content capabilities', (version) => {
     it('rejects an unknown authentication method', async () => {
@@ -48,10 +49,52 @@ describe.each([1, 2] as const)('ACP v%s prompt content capabilities', (version) 
         }
     });
 
+    it('delivers inline and embedded audio in order to an audio-capable model', async () => {
+        const session = await connectSession(version, {codexResponses: {
+            "model/list": async () => ({
+                data: [createTestModel({id: "gpt-5", inputModalities: ["text", "audio"]})], nextCursor: null,
+            }),
+        }});
+        try {
+            const result = session.sendPrompt([
+                {type: "audio", mimeType: "audio/wav; codecs=1", data: "UklGRg=="},
+                {type: "text", text: "Compare"},
+                {type: "resource", resource: {uri: "file:///two.mp3", mimeType: "audio/mpeg", blob: "SUQz"}},
+            ]);
+            await vi.waitFor(() => expect(session.turnStartParams).toHaveLength(1));
+            const params = session.turnStartParams[0]!;
+            expect(params["input"]).toEqual([
+                {type: "audio", url: "data:audio/wav;base64,UklGRg=="},
+                {type: "text", text: "Compare", text_elements: []},
+                {type: "audio", url: "data:audio/mpeg;base64,SUQz"},
+            ]);
+            session.emit(turnStarted());
+            const id = params["clientUserMessageId"];
+            session.emit(itemCompleted(userMessageItem(typeof id === "string" ? id : null)));
+            session.emit(turnCompleted());
+            await result;
+        } finally {
+            session.connection.close();
+        }
+    });
+
+    it('rejects embedded video before starting a turn', async () => {
+        const session = await connectSession(version);
+        try {
+            await expect(session.sendPrompt([
+                {type: "text", text: "Describe"},
+                {type: "resource", resource: {uri: "file:///clip.mp4", mimeType: "video/mp4", blob: "AA=="}},
+            ])).rejects.toMatchObject({code: -32602});
+            expect(session.turnStartParams).toEqual([]);
+        } finally {
+            session.connection.close();
+        }
+    });
+
     it.each([
         {kind: "audio", block: {type: "audio" as const, data: "AA==", mimeType: "audio/wav"}},
         ...(version === 2 ? [{kind: "skill", block: {type: "skill" as const, name: "test"}}] : []),
-    ])('rejects unadvertised $kind before inserting any part of a mixed prompt', async ({kind, block}) => {
+    ])('rejects unsupported $kind before inserting any part of a mixed prompt', async ({kind, block}) => {
         const session = await connectSession(version);
         try {
             const error = await session.sendPrompt([

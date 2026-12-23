@@ -1,14 +1,15 @@
 {
   "error": {
-    "code": -32602,
-    "message": "Invalid params: Unsupported content block type: audio"
+    "code": -32600,
+    "message": "Invalid request"
   },
   "turnStarts": [],
   "updates": [
     {
       "promptError": {
-        "code": -32602,
-        "message": "Invalid params: Unsupported content block type: audio"
+        "code": -32600,
+        "message": "Invalid request",
+        "data": "The current model does not support audio input"
       }
     }
   ]

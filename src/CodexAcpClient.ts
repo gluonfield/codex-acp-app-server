@@ -7,7 +7,7 @@ import {
     isCodexAuthRequest,
     OPENAI_API_KEY_ENV_VAR,
 } from "./CodexAuthMethod";
-import type {EmbeddedResourceResource} from "@agentclientprotocol/sdk/unstable";
+import {buildPromptItems} from "./PromptContent";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {RequestError} from "@agentclientprotocol/sdk/unstable";
 import type {
@@ -62,7 +62,6 @@ import type {
     Turn,
     TurnCompletedNotification,
     TurnSteerResponse,
-    UserInput,
 } from "./app-server/v2";
 import packageJson from "../package.json";
 import type {AuthenticationStatusResponse} from "./AcpExtensions";
@@ -2017,70 +2016,6 @@ export type SessionConfig = ModeConfig & {
     skippedMcpServers: string[],
     mcpStartupFailures?: McpStartupResult["failed"],
     defaultPermissionProfileId?: string | null,
-}
-
-function buildPromptItems(prompt: acp.ContentBlock[]): UserInput[] {
-    return prompt.map((block): UserInput | null => {
-        switch (block.type) {
-            case "text":
-                return {type: "text", text: block.text, text_elements: []};
-            case "image": {
-                const url = isSupportedImageUrl(block.uri) ? block.uri : imageDataUrl(block);
-                return {type: "image", url};
-            }
-            case "resource_link":
-                return {type: "text", text: formatUriAsLink(block.name, block.uri), text_elements: []};
-            case "resource": {
-                const resource = block.resource as EmbeddedResourceResource;
-                if ("text" in resource) {
-                    const link = formatUriAsLink(null, resource.uri);
-                    const context = `<context ref="${resource.uri}">\n${resource.text}\n</context>`;
-                    return {type: "text", text: `${link}\n${context}`, text_elements: []};
-                }
-                if (isImageMimeType(resource.mimeType)) {
-                    return {type: "image", url: `data:${resource.mimeType};base64,${resource.blob}`};
-                }
-                const link = formatUriAsLink(null, resource.uri);
-                const mimeType = resource.mimeType ?? "application/octet-stream";
-                const context = `<context ref="${resource.uri}" mimeType="${mimeType}" encoding="base64">\n${resource.blob}\n</context>`;
-                return {type: "text", text: `${link}\n${context}`, text_elements: []};
-            }
-            case "audio":
-                return null;
-        }
-    }).filter((block): block is UserInput => block !== null);
-}
-
-function imageDataUrl(block: acp.ContentBlock & { type: "image" }): string {
-    return `data:${block.mimeType};base64,${block.data}`;
-}
-
-function isImageMimeType(mimeType: string | null | undefined): mimeType is string {
-    return mimeType?.startsWith("image/") ?? false;
-}
-
-function isSupportedImageUrl(uri: string | null | undefined): uri is string {
-    if (!uri) {
-        return false;
-    }
-    try {
-        const protocol = new URL(uri).protocol;
-        return protocol === "http:" || protocol === "https:" || protocol === "data:";
-    } catch {
-        return false;
-    }
-}
-
-function formatUriAsLink(name: string | null | undefined, uri: string): string {
-    if (name && name.length > 0) {
-        return `[@${name}](${uri})`;
-    }
-    if (uri.startsWith("file://")) {
-        const path = uri.replace("file://", "");
-        const fileName = path.split("/").pop() ?? path;
-        return `[@${fileName}](${uri})`;
-    }
-    return uri;
 }
 
 function shouldDeduplicateMcpConflicts(): boolean {

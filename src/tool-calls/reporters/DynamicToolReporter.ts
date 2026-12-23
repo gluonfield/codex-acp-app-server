@@ -1,3 +1,4 @@
+import {inlineMedia} from "../../PromptContent";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type {DynamicToolCallOutputContentItem, ThreadItem} from "../../app-server/v2";
 import {functionToolName} from "../../ToolCallName";
@@ -44,6 +45,6 @@ function displayBlock(item: DynamicToolCallOutputContentItem): acp.ContentBlock 
         case "inputImage":
             return {type: "resource_link", uri: item.imageUrl, name: "image"};
         case "inputAudio":
-            return {type: "resource_link", uri: item.audioUrl, name: "audio"};
+            return inlineMedia("audio", item.audioUrl) ?? {type: "resource_link", uri: item.audioUrl, name: "audio"};
     }
 }

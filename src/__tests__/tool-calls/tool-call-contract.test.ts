@@ -104,6 +104,17 @@ function render(capabilities: ClientCapabilities): string {
 }
 
 describe("ACP tool call contract", () => {
+    it("reports inline dynamic audio as ACP audio", () => {
+        const report = DynamicToolReporter.completed({
+            type: "dynamicToolCall", id: "dyn", tool: "listen", namespace: null, status: "completed",
+            arguments: {}, contentItems: [{type: "inputAudio", audioUrl: "data:audio/ogg;base64,T2dnUw=="}],
+            success: true, durationMs: 1,
+        });
+        expect(report.result).toEqual([
+            {type: "content", content: {type: "audio", mimeType: "audio/ogg", data: "T2dnUw=="}},
+        ]);
+    });
+
     it("renders each tool kind for AIR", async () => {
         await expect(render(AIR)).toMatchFileSnapshot("data/tool-calls-air.json");
     });

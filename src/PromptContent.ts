@@ -13,15 +13,16 @@ function mediaType(block: ContentBlock): "image" | "audio" | null {
 export function assertModelInputSupported(prompt: ContentBlock[], modalities: InputModality[] | null): void {
     for (const block of prompt) {
         const type = mediaType(block);
-        if (!type || (type === "image" && modalities === null)) continue;
-        if (!modalities?.includes(type)) {
+        // Older model lists default to text and image. Audio requires an explicit capability.
+        if (type && !(modalities ?? ["text", "image"]).includes(type)) {
             throw RequestError.invalidRequest(`The current model does not support ${type} input`);
         }
     }
 }
 
 function audioInput(mimeType: string, data: string): UserInput {
-    const mime = mimeType.split(";", 1)[0]!.trim().toLowerCase();
+    const [rawMime = ""] = mimeType.split(";", 1);
+    const mime = rawMime.trim().toLowerCase();
     if (!/^audio\/(wav|wave|x-wav|vnd\.wave|mpeg|mp3|mp4|m4a|x-m4a|webm|ogg)$/.test(mime)) {
         throw RequestError.invalidParams(undefined, "Expected WAV, MP3, M4A, WebM or Ogg audio");
     }
@@ -71,8 +72,8 @@ export function buildPromptItems(prompt: ContentBlock[]): UserInput[] {
 
 export function inlineMedia(type: "audio" | "image", url: string): ContentBlock | null {
     const match = /^data:((audio|image)\/[\w.+-]+);base64,/i.exec(url);
-    if (match?.[2]?.toLowerCase() !== type) return null;
-    return {type, mimeType: match[1]!, data: url.slice(match[0].length)};
+    if (!match?.[1] || match[2]?.toLowerCase() !== type) return null;
+    return {type, mimeType: match[1], data: url.slice(match[0].length)};
 }
 
 function isSupportedImageUrl(uri: string | null | undefined): uri is string {

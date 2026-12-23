@@ -39,7 +39,7 @@ export function startCodexConnection(
 ): CodexConnection {
     const codex = spawnCodexProcess(codexPath, appServerStartupArgs, env ?? process.env);
 
-    attachLogs(codex);
+    attachProcessLogs(codex);
     // A write to a process that is dying fails with EPIPE. Without a listener that error would end the adapter.
     codex.stdin.on("error", (error) => logger.log(`[STDIN ERROR] ${error.message}`));
     codex.stdout.on("error", (error) => logger.log(`[STDOUT ERROR] ${error.message}`));
@@ -84,27 +84,10 @@ export function spawnCodexProcess(
     return spawn(process.execPath, [bundledCodexPath, ...args], {env});
 }
 
-/**
- * Logs the traffic of the app-server.
- * The listeners stay attached when logging is off, so that stderr keeps draining,
- * but a chunk is turned into a string only when the logger writes it.
- */
-export function attachLogs(proc: ChildProcessWithoutNullStreams) {
-    const originalWrite = proc.stdin.write.bind(proc.stdin);
-    proc.stdin.write = (chunk: any, encoding?: any, callback?: any): boolean => {
-        if (logger.enabled) {
-            // The writer sends one complete JSON message. Keep MCP endpoint credentials out of its trace.
-            const line = chunk.toString().replace(/("Authorization"\s*:\s*")Bearer [^"]+"/gi, '$1Bearer [REDACTED]"');
-            logger.log(`[IN] ${line}`);
-        }
-        return originalWrite(chunk, encoding, callback);
-    };
-
-    proc.stderr.on("data", (data) => {
+/** Keep stderr draining even when logging is disabled. JSON-RPC traces use complete messages in StdUtils. */
+export function attachProcessLogs(proc: ChildProcessWithoutNullStreams) {
+    proc.stderr.on("data", (data: Buffer) => {
         if (logger.enabled) logger.log(`[ERR] ${data.toString()}`);
-    });
-    proc.stdout.on("data", (data: Buffer) => {
-        if (logger.enabled) logger.log(`[OUT] ${data.toString()}`);
     });
     proc.on("exit", (code) => {
         logger.log(`[EXIT] code: ${code?.toString()}`);

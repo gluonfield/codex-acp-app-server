@@ -276,7 +276,7 @@ const FORK_COMMANDS = new Set(["side", "btw", "init"]);
 
 /**
  * The messages without the additions of the Jaz fork, which it sends to every client:
- * `_meta.codex.providerSubagents`, `steering.waitForCompletion`, the prompt `usageId`,
+ * `promptCapabilities.audio`, `_meta.codex.providerSubagents`, `steering.waitForCompletion`, the prompt `usageId`,
  * and the `/side`, `/btw`, and `/init` commands. The fork tests cover them, so the upstream recordings stay as they are.
  */
 export function withoutForkAdditions(messages: RecordedMessage[]): RecordedMessage[] {

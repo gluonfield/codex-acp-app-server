@@ -49,12 +49,16 @@ describe.each([1, 2] as const)('ACP v%s prompt content capabilities', (version) 
         }
     });
 
-    it('delivers inline and embedded audio in order to an audio-capable model', async () => {
-        const session = await connectSession(version, {codexResponses: {
+    function connectWithAudio() {
+        return connectSession(version, {codexResponses: {
             "model/list": async () => ({
                 data: [createTestModel({id: "gpt-5", inputModalities: ["text", "audio"]})], nextCursor: null,
             }),
         }});
+    }
+
+    it('delivers inline and embedded audio in order to an audio-capable model', async () => {
+        const session = await connectWithAudio();
         try {
             const result = session.sendPrompt([
                 {type: "audio", mimeType: "audio/wav; codecs=1", data: "UklGRg=="},
@@ -78,13 +82,14 @@ describe.each([1, 2] as const)('ACP v%s prompt content capabilities', (version) 
         }
     });
 
-    it('rejects embedded video before starting a turn', async () => {
-        const session = await connectSession(version);
+    it.each([
+        {type: "resource" as const, resource: {uri: "file:///clip.mp4", mimeType: "video/mp4", blob: "AA=="}},
+        {type: "audio" as const, mimeType: "audio/pcm", data: "AAA="},
+        {type: "audio" as const, mimeType: "audio/wav", data: "!!!!"},
+    ])('rejects invalid $type input before starting a turn', async block => {
+        const session = await connectWithAudio();
         try {
-            await expect(session.sendPrompt([
-                {type: "text", text: "Describe"},
-                {type: "resource", resource: {uri: "file:///clip.mp4", mimeType: "video/mp4", blob: "AA=="}},
-            ])).rejects.toMatchObject({code: -32602});
+            await expect(session.sendPrompt([{type: "text", text: "Describe"}, block])).rejects.toMatchObject({code: -32602});
             expect(session.turnStartParams).toEqual([]);
         } finally {
             session.connection.close();

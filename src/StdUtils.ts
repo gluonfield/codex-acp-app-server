@@ -15,7 +15,9 @@ export function createJSONRPCWriter(writable: Writable): MessageWriter {
                     msg = {...msg};
                     delete (msg as any).jsonrpc;
                 }
-                writable.write(JSON.stringify(msg) + '\n');
+                const line = JSON.stringify(msg);
+                logger.rpc("IN", line);
+                writable.write(line + "\n");
             } catch {/* ignore */
             }
         },
@@ -43,6 +45,7 @@ export function createJSONRPCReader(readable: Readable): MessageReader & {delive
             const onLine = (text: string) => {
                 const line = text.trim();
                 if (!line) return;
+                logger.rpc("OUT", line);
                 let msg: unknown;
                 try {
                     msg = JSON.parse(line);

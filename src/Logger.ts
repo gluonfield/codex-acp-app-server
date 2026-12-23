@@ -30,6 +30,15 @@ class Logger {
         return this.logFilePath !== null;
     }
 
+    /** Use complete JSON lines so a recording split across stdout chunks stays private. */
+    rpc(direction: "IN" | "OUT", line: string) {
+        if (!this.enabled) return;
+        const safe = /data:audio\/|"type"\s*:\s*"audio"/i.test(line)
+            ? "[audio omitted]"
+            : line.replace(/("Authorization"\s*:\s*")Bearer [^"]+"/gi, '$1Bearer [REDACTED]"');
+        this.log(`[${direction}] ${safe}\n`);
+    }
+
     error(message: string, err: unknown) {
         const formattedError = this.formatError(err);
         if (!this.logFilePath) {

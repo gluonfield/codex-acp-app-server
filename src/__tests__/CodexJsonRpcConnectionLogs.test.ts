@@ -5,59 +5,62 @@ import path from "node:path";
 import {PassThrough} from "node:stream";
 import type {ChildProcessWithoutNullStreams} from "node:child_process";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {attachLogs} from "../CodexJsonRpcConnection";
+import {attachProcessLogs} from "../CodexJsonRpcConnection";
+import * as stdio from "../StdUtils";
 import {logger} from "../Logger";
 
-function fakeProcess(attach: typeof attachLogs = attachLogs) {
+function fakeProcess(transport = stdio, attach = attachProcessLogs) {
     const proc = new EventEmitter() as EventEmitter & {stdin: PassThrough; stdout: PassThrough; stderr: PassThrough};
     proc.stdin = new PassThrough();
     proc.stdout = new PassThrough();
     proc.stderr = new PassThrough();
     attach(proc as unknown as ChildProcessWithoutNullStreams);
-    return proc;
+    const received = vi.fn();
+    transport.createJSONRPCReader(proc.stdout).listen(received);
+    const writer = transport.createJSONRPCWriter(proc.stdin);
+    const send = (message: object) => writer.write({jsonrpc: "2.0", ...message});
+    return {proc, send, received};
 }
 
-/** A chunk that records whether the adapter turned it into a string. */
-function chunk(text: string): Buffer & {toString: ReturnType<typeof vi.fn>} {
-    const buffer = Buffer.from(text);
-    const toString = vi.fn(buffer.toString.bind(buffer));
-    return Object.assign(buffer, {toString});
-}
-
-describe("attachLogs", () => {
+describe("Codex JSON-RPC logs", () => {
     afterEach(() => {
         vi.restoreAllMocks();
         vi.unstubAllEnvs();
         vi.resetModules();
     });
 
-    it("does not turn app-server traffic into strings when logging is off", () => {
+    it("skips trace formatting and logging when disabled", async () => {
         vi.spyOn(logger, "enabled", "get").mockReturnValue(false);
         const log = vi.spyOn(logger, "log").mockImplementation(() => {});
-        const proc = fakeProcess();
-        const input = chunk("{\"id\":1}\n");
-        const output = chunk("{\"id\":1,\"result\":{}}\n");
-        const error = chunk("warning\n");
-        const written: string[] = [];
-        proc.stdin.on("data", (data: Buffer) => written.push(Buffer.from(data).toString("utf8")));
-
-        proc.stdin.write(input);
-        proc.stdout.emit("data", output);
-        proc.stderr.emit("data", error);
-
-        expect(input.toString).not.toHaveBeenCalled();
-        expect(output.toString).not.toHaveBeenCalled();
-        expect(error.toString).not.toHaveBeenCalled();
+        const {proc, send, received} = fakeProcess();
+        await send({id: 1});
+        proc.stdout.write('{"id":1,"result":{}}\n');
+        proc.stderr.write("warning\n");
         expect(log).not.toHaveBeenCalled();
-        expect(written).toEqual(["{\"id\":1}\n"]);
+        expect(received).toHaveBeenCalledOnce();
+        expect(proc.stdin.read().toString()).toBe('{"id":1}\n');
     });
 
-    it("logs the same lines as before when logging is on", () => {
+    it("keeps audio out of both traces across split messages without changing delivery", async () => {
         vi.spyOn(logger, "enabled", "get").mockReturnValue(true);
         const log = vi.spyOn(logger, "log").mockImplementation(() => {});
-        const proc = fakeProcess();
+        const {proc, send, received} = fakeProcess();
+        const audio = {type: "audio", url: "data:audio/wav;base64,UklGRg=="};
+        await send({input: [audio]});
+        const wire = JSON.stringify({input: [audio]}) + "\n";
+        expect(proc.stdin.read().toString()).toBe(wire);
+        proc.stdout.write(wire.slice(0, -6));
+        proc.stdout.write(wire.slice(-6));
+        expect(received).toHaveBeenCalledWith({jsonrpc: "2.0", input: [audio]});
+        expect(log.mock.calls).toEqual([["[IN] [audio omitted]\n"], ["[OUT] [audio omitted]\n"]]);
+    });
 
-        proc.stdin.write("{\"id\":1}\n");
+    it("logs the same lines as before when logging is on", async () => {
+        vi.spyOn(logger, "enabled", "get").mockReturnValue(true);
+        const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+        const {proc, send} = fakeProcess();
+
+        await send({id: 1});
         proc.stdout.emit("data", Buffer.from("{\"id\":1,\"result\":{}}\n"));
         proc.stderr.emit("data", Buffer.from("warning\n"));
         proc.emit("exit", 0);
@@ -70,12 +73,12 @@ describe("attachLogs", () => {
         ]);
     });
 
-    it("sends the MCP bearer header to Codex but redacts it from the trace", () => {
+    it("sends the MCP bearer header to Codex but redacts it from the trace", async () => {
         vi.spyOn(logger, "enabled", "get").mockReturnValue(true);
         const log = vi.spyOn(logger, "log").mockImplementation(() => {});
-        const proc = fakeProcess();
+        const {proc, send} = fakeProcess();
         const wire = JSON.stringify({config: {mcp_servers: {tools: {http_headers: {Authorization: "Bearer test-only"}}}}}) + "\n";
-        proc.stdin.write(wire);
+        await send(JSON.parse(wire));
 
         expect(proc.stdin.read().toString()).toBe(wire);
         expect(log.mock.calls).toEqual([[`[IN] ${wire.replace("test-only", "[REDACTED]")}`]]);
@@ -89,9 +92,9 @@ describe("attachLogs", () => {
             const fresh = await import("../CodexJsonRpcConnection");
             const freshLogger = (await import("../Logger")).logger;
             expect(freshLogger.enabled).toBe(true);
-            const proc = fakeProcess(fresh.attachLogs);
+            const {proc, send} = fakeProcess(await import("../StdUtils"), fresh.attachProcessLogs);
 
-            proc.stdin.write("{\"id\":1}\n");
+            await send({id: 1});
             proc.stdout.emit("data", Buffer.from("{\"id\":1,\"result\":{}}\n"));
             proc.stderr.emit("data", Buffer.from("warning\n"));
             proc.emit("exit", 0);

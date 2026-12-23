@@ -6,7 +6,7 @@ Use [OpenAI Codex](https://github.com/openai/codex) from [Agent Client Protocol]
 
 `codex-acp` is a stdio ACP agent server. It starts the Codex App Server, translates ACP requests into Codex operations, and maps Codex events back into the client.
 
-The Jaz adapter `2.16.1-jaz.1` uses upstream Codex ACP `2.16.1` with Codex CLI `0.178.0`. Codex provides the live model catalog, including `gpt-6.3-astra` and its supported reasoning and speed options.
+The Jaz adapter `2.16.1-jaz.2` uses upstream Codex ACP `2.16.1` with Codex CLI `0.178.0`. Codex provides the live model catalog, including `gpt-6.3-astra` and its supported reasoning and speed options.
 
 ## Features
 
@@ -14,7 +14,7 @@ The Jaz adapter `2.16.1-jaz.1` uses upstream Codex ACP `2.16.1` with Codex CLI `
 - Connection-wide [account quotas and spend limits](docs/account-quota.md) in ACP v1 and v2.
 - Preview and select model, reasoning effort, speed (Standard, Fast, or Ultrafast), approval, sandbox mode, and configured [Codex permission profiles](docs/permission-profiles.md) through [session options](docs/session-options.md).
 - Concrete recommended model and reasoning-effort values through the opt-in [AIR recommended config values](docs/air-extensions.md#recommended-config-values) capability.
-- Text prompts, embedded context, images, resource links, and additional workspace directories.
+- Text prompts, embedded context, images, [audio recordings](docs/audio.md), resource links, and additional workspace directories.
 - Shell command, file change, [permission request](docs/air-extensions.md#permission-presentation), MCP tool call, terminal output, reasoning, [plan](docs/plans.md), web search, image generation, image view, token usage, and review events.
 - [Assistant message phases and corrections](docs/assistant-items.md) on live and replayed messages.
 - Compact file changes through the negotiated [AIR diff patch extension](docs/air-extensions.md#diff-patch).
